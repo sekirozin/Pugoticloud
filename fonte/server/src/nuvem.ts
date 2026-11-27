@@ -424,10 +424,10 @@ export class Nuvem extends EventEmitter {
 
   // ---------- envio retomável com dedup ----------
 
-  iniciarEnvio(
+  async iniciarEnvio(
     usuarioId: string,
     dados: { paiId: string; nome: string; tamanho: number; blocos: BlocoDeclarado[]; versaoBase?: string | null },
-  ): { envioId: string; faltam: number[] } {
+  ): Promise<{ envioId: string; faltam: number[] }> {
     const { nome } = validarNome(dados.nome);
     this.pasta(usuarioId, dados.paiId);
     if (!Array.isArray(dados.blocos) || dados.blocos.length > 100_000) throw new ErroNuvem(400, 'blocos', 'Lista de blocos inválida');
@@ -439,6 +439,13 @@ export class Nuvem extends EventEmitter {
       soma += b.tamanho;
     }
     if (soma !== dados.tamanho) throw new ErroNuvem(400, 'tamanho', 'A soma dos blocos não bate com o tamanho do arquivo');
+    // Dedup só vale se o bloco existe no banco E no disco; arquivo sumido é reenviado pelo cliente.
+    const ids = dados.blocos.map((b) => idDoBloco(this.chaves, usuarioId, b.sha256));
+    const existeNoBanco = this.q('SELECT 1 AS sim FROM blocos WHERE id = ?');
+    const noDisco = new Set<string>();
+    for (const id of new Set(ids)) {
+      if (existeNoBanco.get(id) && (await this.armazem.existe(id))) noDisco.add(id);
+    }
     const envioId = randomUUID();
     const t = agora();
     const faltam: number[] = [];
@@ -454,22 +461,47 @@ export class Nuvem extends EventEmitter {
         t,
         t + ENVIO_VALIDADE,
       );
-      const existe = this.q('SELECT 1 AS sim FROM blocos WHERE id = ?');
       const marcar = this.q('INSERT INTO envio_blocos (envio_id, ordem, bloco_id) VALUES (?, ?, ?)');
-      dados.blocos.forEach((b, i) => {
-        const id = idDoBloco(this.chaves, usuarioId, b.sha256);
-        if (existe.get(id)) marcar.run(envioId, i, id);
+      ids.forEach((id, i) => {
+        // Reconfere o banco dentro da transação: a coleta apaga linha e arquivo juntos, então se a linha
+        // continua aqui o arquivo visto acima também continua.
+        if (noDisco.has(id) && existeNoBanco.get(id)) marcar.run(envioId, i, id);
         else faltam.push(i);
       });
     });
     return { envioId, faltam };
   }
 
-  private envio(usuarioId: string, envioId: string): { pai_id: string; nome: string; tamanho: number; blocos: BlocoDeclarado[]; versao_base: string | null } {
-    const e = this.q('SELECT dono_id, pai_id, nome, tamanho, blocos, versao_base, expira_em FROM envios WHERE id = ?').get(envioId) as
-      | { dono_id: string; pai_id: string; nome: string; tamanho: number; blocos: string; versao_base: string | null; expira_em: number }
+  private envio(
+    usuarioId: string,
+    envioId: string,
+    aceitarConcluido = false,
+  ): {
+    pai_id: string;
+    nome: string;
+    tamanho: number;
+    blocos: BlocoDeclarado[];
+    versao_base: string | null;
+    concluido_no: string | null;
+    concluido_conflito: number | null;
+  } {
+    const e = this.q(
+      'SELECT dono_id, pai_id, nome, tamanho, blocos, versao_base, expira_em, concluido_no, concluido_conflito FROM envios WHERE id = ?',
+    ).get(envioId) as
+      | {
+          dono_id: string;
+          pai_id: string;
+          nome: string;
+          tamanho: number;
+          blocos: string;
+          versao_base: string | null;
+          expira_em: number;
+          concluido_no: string | null;
+          concluido_conflito: number | null;
+        }
       | undefined;
     if (!e || e.dono_id !== usuarioId || e.expira_em < agora()) throw new ErroNuvem(404, 'envio', 'Envio inexistente ou expirado');
+    if (e.concluido_no && !aceitarConcluido) throw new ErroNuvem(409, 'envio_concluido', 'Este envio já foi concluído');
     return { ...e, blocos: JSON.parse(e.blocos) as BlocoDeclarado[] };
   }
 
@@ -482,16 +514,20 @@ export class Nuvem extends EventEmitter {
       throw new ErroNuvem(422, 'bloco_corrompido', 'O bloco chegou diferente do declarado; envie de novo');
     }
     const id = idDoBloco(this.chaves, usuarioId, decl.sha256);
-    if (!this.q('SELECT 1 AS sim FROM blocos WHERE id = ?').get(id)) {
+    const naLinha = this.q('SELECT 1 AS sim FROM blocos WHERE id = ?');
+    // Linha no banco sem arquivo no disco (disco trocado, restauração parcial...) → grava de novo.
+    if (!(naLinha.get(id) && (await this.armazem.existe(id)))) {
       await this.armazem.gravar(id, cifrarBloco(this.dek(usuarioId), id, dado));
-      this.q('INSERT OR IGNORE INTO blocos (id, dono_id, sha256, tamanho, refs, criado_em) VALUES (?, ?, ?, ?, 0, ?)').run(
-        id,
-        usuarioId,
-        decl.sha256,
-        decl.tamanho,
-        agora(),
-      );
     }
+    // Daqui até o fim é síncrono: a coleta não roda entre recriar a linha e prender o bloco ao envio.
+    this.envio(usuarioId, envioId);
+    this.q('INSERT OR IGNORE INTO blocos (id, dono_id, sha256, tamanho, refs, criado_em) VALUES (?, ?, ?, ?, 0, ?)').run(
+      id,
+      usuarioId,
+      decl.sha256,
+      decl.tamanho,
+      agora(),
+    );
     this.q('INSERT OR IGNORE INTO envio_blocos (envio_id, ordem, bloco_id) VALUES (?, ?, ?)').run(envioId, ordem, id);
   }
 
@@ -501,7 +537,9 @@ export class Nuvem extends EventEmitter {
    */
   concluirEnvio(usuarioId: string, envioId: string, aparelho?: string): { no: No; conflito: boolean } {
     return transacao(this.db, () => {
-      const e = this.envio(usuarioId, envioId);
+      const e = this.envio(usuarioId, envioId, true);
+      // Repetição de um "concluir" cuja resposta se perdeu: devolve o mesmo resultado.
+      if (e.concluido_no) return { no: this.no(usuarioId, e.concluido_no), conflito: e.concluido_conflito === 1 };
       const recebidos = this.q('SELECT ordem, bloco_id FROM envio_blocos WHERE envio_id = ? ORDER BY ordem').all(envioId) as Array<{
         ordem: number;
         bloco_id: string;
@@ -544,7 +582,10 @@ export class Nuvem extends EventEmitter {
         ).run(noId, usuarioId, e.pai_id, n.nome, n.chave, mimeDoNome(n.nome), t, t);
       }
       this.novaVersao(noId, e.tamanho, sha, recebidos.map((r) => r.bloco_id), desloc, aparelho ?? null);
-      this.q('DELETE FROM envios WHERE id = ?').run(envioId);
+      // Não apaga a sessão: marca como concluída (a manutenção expira depois). Os blocos já estão presos
+      // à versão, então envio_blocos pode sair.
+      this.q('UPDATE envios SET concluido_no = ?, concluido_conflito = ? WHERE id = ?').run(noId, conflito ? 1 : 0, envioId);
+      this.q('DELETE FROM envio_blocos WHERE envio_id = ?').run(envioId);
       this.tocarPasta(e.pai_id, agora());
       this.registrar(usuarioId, noId, alvo ? 'modificado' : 'criado');
       return { no: this.no(usuarioId, noId), conflito };

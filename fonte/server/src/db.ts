@@ -1,4 +1,5 @@
-// Metadados em SQLite (node:sqlite, sem dependência nativa). WAL para leitura concorrente.
+// Metadados em SQLite (node:sqlite, sem dependência nativa). WAL para leitura concorrente;
+// synchronous=FULL para que um envio confirmado ao cliente sobreviva a queda de energia.
 import { DatabaseSync } from 'node:sqlite';
 
 export type Db = DatabaseSync;
@@ -133,13 +134,19 @@ const MIGRACOES: string[] = [
     INSERT INTO nos_busca(rowid, nome) VALUES (new.rowid, new.nome);
   END;
   `,
+  // 2: conclusão idempotente. A sessão concluída fica guardada até expirar, para que um cliente que
+  // perdeu a resposta possa repetir o "concluir" e receber o mesmo arquivo em vez de 404.
+  `
+  ALTER TABLE envios ADD COLUMN concluido_no TEXT;
+  ALTER TABLE envios ADD COLUMN concluido_conflito INTEGER;
+  `,
 ];
 
 export function abrirDb(caminho: string): Db {
   const db = new DatabaseSync(caminho);
   db.exec(`
     PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
+    PRAGMA synchronous = FULL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
     PRAGMA cache_size = -8000;
