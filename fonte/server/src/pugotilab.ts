@@ -12,6 +12,7 @@ export interface PerfilPugotilab {
   displayName: string;
   /** Foto da conta (endereço do próprio auth) ou '' quando não há. */
   avatarUrl: string;
+  avatarDados?: string;
 }
 
 export class ErroAuthIndisponivel extends Error {}
@@ -66,6 +67,30 @@ export class Pugotilab {
       }
     } else if (![401, 403, 404].includes(r.status)) {
       throw new ErroAuthIndisponivel('Autenticação do Pugotilab indisponível');
+    }
+    if (perfil) {
+      perfil.avatarDados = '';
+      if (perfil.avatarUrl) {
+        const foto = new URL(perfil.avatarUrl);
+        if (/^\/auth\/avatar\/[A-Za-z0-9_-]+$/.test(foto.pathname)) {
+          try {
+            const destino = new URL(foto.pathname + foto.search, this.urlPerfil);
+            const resposta = await fetch(destino, {
+              headers: { cookie: `${COOKIE_PUGOTILAB}=${token}` },
+              redirect: 'error', signal: AbortSignal.timeout(5000),
+            });
+            const tipo = resposta.headers.get('content-type')?.split(';')[0];
+            if (!resposta.ok || !/^image\/(png|jpeg|webp|gif)$/.test(tipo ?? '')) throw new Error('Avatar indisponível');
+            const partes: Uint8Array[] = []; let tamanho = 0;
+            for await (const parte of resposta.body!) {
+              tamanho += parte.length;
+              if (tamanho > 500_000) throw new Error('Avatar grande');
+              partes.push(parte);
+            }
+            perfil.avatarDados = `data:${tipo};base64,${Buffer.concat(partes).toString('base64')}`;
+          } catch { perfil.avatarDados = undefined; }
+        }
+      }
     }
     if (this.cache.size > 5000) this.cache.clear();
     this.cache.set(chave, { perfil, ate: t + VALIDADE_CACHE });

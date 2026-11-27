@@ -2,6 +2,8 @@
 
 ## Estado atual
 
+Avatar desktop: implementação adicional busca a imagem no Auth pela sessão validada, sem redirecionamentos, com limite de 500 KB e tipos raster restritos; entrega dados da foto por /api/eu autenticado. Ainda pendentes teste integrado específico, publicação com backup e conferência real da foto. A URL isolada não resolvia o cookie ausente no desktop. Retorno de foco está em 04335b2; ProgressAI instalado no Windows, scripts dependem de Linux.
+
 27/11/2026: desktop 0.3 ganhou uma área de trabalho persistente inspirada no cliente Nextcloud, com Status, Pastas, Atividade e Configurações. O fluxo de autorização agora solicita login novo (`prompt=login`) mesmo quando o navegador já possui sessão. `sekiro` é administrador explícito por configuração separada da lista de usuários liberados, e o papel aparece no cliente. O avatar do perfil Pugotilab é preservado e exibido na área da conta, com a inicial como fallback. O motor de sincronização continua como próxima etapa; esta versão organiza e expõe o estado real sem simular transferências.
 
 27/11/2026: corrigida a origem do avatar no acesso por dispositivo: migração 4 guarda no usuário a URL validada recebida do Pugotilab Auth e `/api/eu` a devolve também para tokens desktop. O retorno `pugoticloud://autorizado` foi registrado no instalador; após a confirmação no navegador, a instância única existente é restaurada e recebe foco. O polling permanece como fallback.

@@ -148,6 +148,9 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
         if (liberado(perfil.username)) {
           req.usuarioId = nuvem.garantirUsuario(perfil.username, perfil.displayName, perfil.avatarUrl).id;
           req.avatar = perfil.avatarUrl;
+          if (perfil.avatarDados !== undefined) {
+            nuvem.db.prepare('UPDATE usuarios SET avatar = ? WHERE id = ?').run(perfil.avatarDados, req.usuarioId);
+          }
         } else req.naoLiberado = perfil.username;
       }
     }
