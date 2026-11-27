@@ -39,7 +39,7 @@ Para conferir a integração nativa, execute `cargo check --locked` dentro de `s
 
 ## Compilar instaladores
 
-Execute `npm run desktop:build` na pasta `fonte`, em cada sistema de destino. Os alvos são AppImage no Linux e NSIS no Windows. `.github/workflows/desktop.yml` prepara esses builds e armazena os resultados como artefatos de prévia, sem publicar uma release nem alterar produção. Não há assinatura de código configurada.
+Execute `npm run desktop:build` na pasta `fonte`, em cada sistema de destino. Os alvos são AppImage no Linux e NSIS no Windows. O modelo `ci/desktop.yml.example` prepara esses builds e armazena os resultados como artefatos de prévia, sem publicar uma release nem alterar produção. Para ativá-lo, copie para `.github/workflows/desktop.yml` na raiz usando um acesso GitHub autorizado a editar workflows. O login usado nesta entrega não possui o escopo `workflow`; a automação permanece desativada. Não há assinatura de código configurada.
 
 ## Dados e autorização
 
