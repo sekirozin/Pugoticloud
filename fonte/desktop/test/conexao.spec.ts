@@ -33,7 +33,7 @@ test("autorização real da API pelo navegador, com Auth simulado e repetição 
   expect(erros).toEqual([]);
 });
 
-test("assistente servidor → conta → pastas, seleção local e restauração da configuração via IPC simulado", async ({
+test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC simulado", async ({
   page,
 }) => {
   const erros: string[] = [];
@@ -96,36 +96,31 @@ test("assistente servidor → conta → pastas, seleção local e restauração 
     };
   });
   await page.goto("/");
+  await page.getByText("Outro servidor").click();
   await page
     .getByLabel("Endereço do servidor")
     .fill("https://invalido.example");
-  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Entrar com Pugotilab Auth" }).click();
   await expect(page.getByRole("alert")).toContainText("Servidor incompatível");
   await page.getByLabel("Endereço do servidor").fill("https://cloud.example");
-  await page.getByRole("button", { name: "Continuar" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Conecte sua conta" }),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Entrar com Pugotilab Auth" }).click();
   await expect(
-    page.getByRole("heading", { name: "O que vem com você?" }),
+    page.getByRole("heading", { name: "Escolha o que fica neste computador" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Pasta neste computador" }).click();
   await page.getByLabel("Somente as pastas que eu escolher").check();
   await page.getByRole("checkbox", { name: "Documentos" }).check();
-  await page.getByRole("button", { name: "Salvar configuração" }).click();
-  await expect(page.getByRole("status")).toHaveText(
-    "Preferências salvas neste computador.",
-  );
+  await page.getByRole("button", { name: "Concluir configuração" }).click();
+  await expect(page.getByRole("heading", { name: "Tudo pronto neste computador" })).toBeVisible();
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Tudo pronto neste computador" })).toBeVisible();
+  await expect(page.getByText("A sincronização automática", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Alterar pastas" }).click();
   await expect(
     page.getByRole("checkbox", { name: "Documentos" }),
   ).toBeChecked();
   await expect(
     page.getByText("/tmp/Pugoticloud", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("A transferência automática", { exact: false }),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/pastas.png", fullPage: true });
   expect(erros).toEqual([]);

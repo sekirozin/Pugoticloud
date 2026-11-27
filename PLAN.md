@@ -2,6 +2,8 @@
 
 ## Estado atual
 
+27/11/2026: assistente desktop 0.2 simplificado a partir dos padrões públicos do Nextcloud Desktop, sem REA. Servidor oficial fica pré-configurado e recolhido em "Outro servidor"; conexão e abertura do Auth foram unificadas; seleção de pastas ganhou texto direto; e uma tela final real explica o estado salvo e que a sincronização ainda será implementada. Instalador Windows validado e instalado localmente. Verificação Svelte e 2 testes Chromium aprovados.
+
 27/11/2026: primeira etapa do desktop para CachyOS e Windows 11 implementada. Fluxo solicitado: escolher servidor → entrar pelo Pugotilab Auth no navegador → escolher o que sincronizar e a pasta local. Fonte Tauri/Svelte/Rust em `fonte/desktop`; migração 3 e autorização por dispositivo no servidor. A interface salva e recupera preferências, mas ainda não transfere arquivos.
 
 ## Decisões
@@ -26,5 +28,7 @@ Resultado local: 6 testes Node, 2 testes Rust e 2 testes Chromium aprovados; Sve
 4. Acrescentar bandeja, início automático e distribuição assinada.
 
 ## Último handoff
+
+Codex, 27/11/2026: conexão desktop simplificada e instalada no Windows como 0.2; próximo passo continua sendo o motor de sincronização.
 
 Codex, 27/11/2026: assistente desktop e autorização por dispositivo preparados; próxima implementação é o motor de sincronização. Código e estado devem ser enviados ao GitHub antes da atualização do AIcontext, conforme pedido do usuário.
