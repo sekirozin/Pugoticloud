@@ -2,7 +2,7 @@
 
 ## Estado atual
 
-27/11/2026: desktop 0.3 ganhou uma área de trabalho persistente inspirada no cliente Nextcloud, com Status, Pastas, Atividade e Configurações. O fluxo de autorização agora solicita login novo (`prompt=login`) mesmo quando o navegador já possui sessão. `sekiro` é administrador explícito por configuração separada da lista de usuários liberados, e o papel aparece no cliente. O motor de sincronização continua como próxima etapa; esta versão organiza e expõe o estado real sem simular transferências.
+27/11/2026: desktop 0.3 ganhou uma área de trabalho persistente inspirada no cliente Nextcloud, com Status, Pastas, Atividade e Configurações. O fluxo de autorização agora solicita login novo (`prompt=login`) mesmo quando o navegador já possui sessão. `sekiro` é administrador explícito por configuração separada da lista de usuários liberados, e o papel aparece no cliente. O avatar do perfil Pugotilab é preservado e exibido na área da conta, com a inicial como fallback. O motor de sincronização continua como próxima etapa; esta versão organiza e expõe o estado real sem simular transferências.
 
 27/11/2026: assistente desktop 0.2 simplificado a partir dos padrões públicos do Nextcloud Desktop, sem REA. Servidor oficial fica pré-configurado e recolhido em "Outro servidor"; conexão e abertura do Auth foram unificadas; seleção de pastas ganhou texto direto; e uma tela final real explica o estado salvo e que a sincronização ainda será implementada. Instalador Windows validado e instalado localmente. Verificação Svelte e 2 testes Chromium aprovados.
 

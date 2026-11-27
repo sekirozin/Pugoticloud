@@ -349,6 +349,15 @@ input::placeholder {
   display: grid;
   place-items: center;
   color: #b2e9d0;
+  position: relative;
+  overflow: hidden;
+}
+.avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .account strong {
   font-size: 12px;

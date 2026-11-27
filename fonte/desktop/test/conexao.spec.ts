@@ -45,7 +45,7 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
     const w = window as any;
     w.isTauri = true;
     let autorizado = false;
-    const perfil = { nome: "Conta de teste", login: "teste", raizId: "raiz", administrador: true };
+    const perfil = { nome: "Conta de teste", login: "teste", raizId: "raiz", avatar: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E", administrador: true };
     let config = {
       servidor: "https://cloud.example/",
       perfil,
@@ -116,6 +116,7 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
   await page.getByRole("button", { name: "Concluir configuração" }).click();
   await expect(page.getByRole("heading", { name: "Seu Pugoticloud" })).toBeVisible();
   await expect(page.getByText("Administrador do Pugoticloud")).toBeVisible();
+  await expect(page.locator(".side-account .avatar img")).toHaveAttribute("src", /data:image\/svg\+xml/);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Seu Pugoticloud" })).toBeVisible();
   await page.screenshot({ path: "test-results/dashboard.png", fullPage: true });

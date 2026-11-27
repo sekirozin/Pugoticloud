@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [{ "label": "main", "title": "Pugoticloud", "width": 1000, "height": 740, "minWidth": 760, "minHeight": 600 }],
-    "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'" }
+    "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://pugotilab.com; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'" }
   },
   "bundle": { "active": true, "targets": "all", "shortDescription": "Suas pastas no Pugoticloud", "category": "Utility", "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"] }
 }

@@ -3,7 +3,7 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   type Pasta = { id: string; nome: string };
-  type Config = { servidor: string; perfil: { nome: string; login: string; raizId: string; administrador?: boolean }; selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] } };
+  type Config = { servidor: string; perfil: { nome: string; login: string; raizId: string; avatar?: string | null; administrador?: boolean }; selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] } };
   type Login = { id: string; codigo: string; expiraEm: number; intervalo: number };
   let etapa = $state(1);
   let aba = $state<'status' | 'pastas' | 'atividade' | 'configuracoes'>('status');
@@ -25,6 +25,7 @@
   let geracao = 0;
   const nativo = isTauri();
   const mensagem = (e: unknown) => e instanceof Error ? e.message : String(e);
+  function esconderAvatar(e: Event) { (e.currentTarget as HTMLImageElement).hidden = true; }
 
   async function executar(fn: () => Promise<void>) {
     ocupado = true; erro = ''; aviso = '';
@@ -103,7 +104,7 @@
       {/each}
     </ol>
     {:else if config}
-      <div class="side-account"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}</span><div><strong>{config.perfil.nome}</strong><small>@{config.perfil.login}</small></div>{#if config.perfil.administrador}<span class="admin-badge">Administrador</span>{/if}</div>
+      <div class="side-account"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}{#if config.perfil.avatar}<img src={config.perfil.avatar} alt="" onerror={esconderAvatar}>{/if}</span><div><strong>{config.perfil.nome}</strong><small>@{config.perfil.login}</small></div>{#if config.perfil.administrador}<span class="admin-badge">Administrador</span>{/if}</div>
       <nav class="app-nav" aria-label="Navegação principal">
         <button class:active={aba === 'status'} onclick={() => aba = 'status'}><span>◉</span>Status</button>
         <button class:active={aba === 'pastas'} onclick={() => aba = 'pastas'}><span>□</span>Pastas</button>
@@ -147,7 +148,7 @@
           <div class="page-title"><div><span class="eyebrow">VISÃO GERAL</span><h2>Seu Pugoticloud</h2><p>Conta conectada e configuração deste computador.</p></div><span class="state-chip"><i></i>Conectado</span></div>
           <div class="status-card"><div class="status-icon">✓</div><div><strong>Sincronização preparada</strong><span>A conexão está pronta. O motor de sincronização de arquivos será a próxima etapa.</span></div></div>
           <div class="workspace-grid">
-            <article><small>CONTA</small><div class="identity"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}</span><div><strong>{config.perfil.nome}</strong><span>@{config.perfil.login}</span></div></div>{#if config.perfil.administrador}<span class="admin-badge wide">Administrador do Pugoticloud</span>{/if}</article>
+            <article><small>CONTA</small><div class="identity"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}{#if config.perfil.avatar}<img src={config.perfil.avatar} alt="" onerror={esconderAvatar}>{/if}</span><div><strong>{config.perfil.nome}</strong><span>@{config.perfil.login}</span></div></div>{#if config.perfil.administrador}<span class="admin-badge wide">Administrador do Pugoticloud</span>{/if}</article>
             <article><small>PASTA LOCAL</small><strong class="path">{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas' : `${selecionadas.length} pasta(s) selecionada(s)`}</span><button class="inline-action" onclick={() => aba = 'pastas'}>Gerenciar pastas →</button></article>
           </div>
         {:else if aba === 'pastas'}

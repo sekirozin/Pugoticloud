@@ -56,6 +56,8 @@ pub struct Perfil {
     pub nome: String,
     pub raiz_id: String,
     #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
     pub administrador: bool,
 }
 
