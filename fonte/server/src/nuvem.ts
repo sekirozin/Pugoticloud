@@ -86,26 +86,33 @@ export class Nuvem extends EventEmitter {
 
   // ---------- usuários ----------
 
-  garantirUsuario(login: string, nome: string): { id: string; login: string; nome: string } {
-    const existente = this.q('SELECT id, login, nome FROM usuarios WHERE login = ?').get(login) as
-      | { id: string; login: string; nome: string }
+  garantirUsuario(login: string, nome: string, avatar = ''): { id: string; login: string; nome: string; avatar: string } {
+    const existente = this.q('SELECT id, login, nome, avatar FROM usuarios WHERE login = ?').get(login) as
+      | { id: string; login: string; nome: string; avatar: string }
       | undefined;
-    if (existente) return existente;
+    if (existente) {
+      if (existente.nome !== nome || (avatar && existente.avatar !== avatar)) {
+        this.q('UPDATE usuarios SET nome = ?, avatar = CASE WHEN ? <> \'\' THEN ? ELSE avatar END WHERE id = ?')
+          .run(nome, avatar, avatar, existente.id);
+        return { ...existente, nome, avatar: avatar || existente.avatar };
+      }
+      return existente;
+    }
     const id = randomUUID();
     const { cifrada } = novaDek(this.chaves, id);
     const t = agora();
     transacao(this.db, () => {
-      this.q('INSERT INTO usuarios (id, login, nome, dek, criado_em) VALUES (?, ?, ?, ?, ?)').run(id, login, nome, cifrada, t);
+      this.q('INSERT INTO usuarios (id, login, nome, avatar, dek, criado_em) VALUES (?, ?, ?, ?, ?, ?)').run(id, login, nome, avatar, cifrada, t);
       this.q(
         "INSERT INTO nos (id, dono_id, pai_id, nome, chave_nome, tipo, criado_em, modificado_em) VALUES (?, ?, NULL, '', '', 'pasta', ?, ?)",
       ).run(randomUUID(), id, t, t);
     });
     this.auditar(id, 'usuario_criado', login);
-    return { id, login, nome };
+    return { id, login, nome, avatar };
   }
 
-  usuario(id: string): { id: string; login: string; nome: string } | undefined {
-    return this.q('SELECT id, login, nome FROM usuarios WHERE id = ?').get(id) as { id: string; login: string; nome: string } | undefined;
+  usuario(id: string): { id: string; login: string; nome: string; avatar: string } | undefined {
+    return this.q('SELECT id, login, nome, avatar FROM usuarios WHERE id = ?').get(id) as { id: string; login: string; nome: string; avatar: string } | undefined;
   }
 
   private dek(usuarioId: string): Buffer {

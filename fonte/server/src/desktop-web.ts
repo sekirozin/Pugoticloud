@@ -6,6 +6,7 @@ export const paginaDesktop = `<!doctype html>
 <p class="marca">PUGOTICLOUD</p><h1>Conectar seu computador</h1>
 <p id="estado" role="status">Conferindo sua conta…</p>
 <a id="login" hidden>Entrar com Pugotilab Auth</a>
+<a id="voltar" href="pugoticloud://autorizado" hidden>Voltar ao Pugoticloud</a>
 <form id="autorizar" hidden><p>Computador: <strong id="aparelho"></strong></p>
 <p>Este computador poderá ler e alterar seus arquivos. Autorize apenas uma conexão que você iniciou.</p>
 <label for="codigo">Digite o código que aparece no app</label>
@@ -52,7 +53,11 @@ async function decidir(permitir) {
     await json(base + '/decidir', { method: 'POST', headers: { 'content-type': 'application/json', 'x-pugoti': '1' },
       body: JSON.stringify({ permitir, codigo: document.querySelector('#codigo').value.trim().toUpperCase() }) });
     form.hidden = true;
-    estado.textContent = permitir ? 'Computador autorizado. Volte ao app para escolher suas pastas.' : 'Conexão recusada.';
+    estado.textContent = permitir ? 'Computador autorizado. Voltando ao Pugoticloud…' : 'Conexão recusada.';
+    if (permitir) {
+      const voltar = document.querySelector('#voltar'); voltar.hidden = false;
+      setTimeout(() => { location.href = voltar.href; }, 350);
+    }
   } catch (e) { estado.textContent = e.message; }
   finally { botoes.forEach(b => b.disabled = false); }
 }

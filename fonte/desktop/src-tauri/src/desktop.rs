@@ -273,6 +273,15 @@ async fn salvar_selecao(
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argumentos, _| {
+            if !argumentos.iter().any(|a| a == "pugoticloud://autorizado") { return; }
+            if let Some(janela) = app.get_webview_window("main") {
+                let _ = janela.unminimize();
+                let _ = janela.show();
+                let _ = janela.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .manage(Estado::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

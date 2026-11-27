@@ -21,7 +21,7 @@ async function ambiente() {
     loginDev: true, loginDevConteiner: false, web: join(dir, 'web'), producao: false,
     usuarios: ['alice', 'bob'], administradores: ['alice'], urlPerfil: null, urlLogin: 'https://auth.example/auth', urlSair: 'https://auth.example/logout' };
   const app = await criarApp(nuvem, config);
-  const alice = nuvem.garantirUsuario('alice', 'Alice');
+  const alice = nuvem.garantirUsuario('alice', 'Alice', 'https://auth.example/auth/avatar/alice');
   const bob = nuvem.garantirUsuario('bob', 'Bob');
   const sessoes = new Sessoes(db);
   const cookie = `${COOKIE}=${sessoes.criar(alice.id).token}`;
@@ -53,6 +53,7 @@ test('servidor → autorização no navegador → Bearer → pastas; consulta re
     const auth = { authorization: `Bearer ${r.token}` };
     const eu = (await a.app.inject({ url: '/api/eu', headers: auth })).json();
     assert.equal(eu.administrador, true);
+    assert.equal(eu.avatar, 'https://auth.example/auth/avatar/alice');
     assert.equal(eu.login, 'alice');
     assert.equal((await a.app.inject({ url: `/api/nos/${eu.raizId}/itens`, headers: auth })).statusCode, 200);
     assert.equal((await a.app.inject({ url: `/api/nos/${a.nuvem.raiz(a.bob.id).id}/itens`, headers: auth })).statusCode, 404);

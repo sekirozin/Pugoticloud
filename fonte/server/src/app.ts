@@ -146,7 +146,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
       const perfil = await pugotilab.perfil(req.cookies[COOKIE_PUGOTILAB]);
       if (perfil) {
         if (liberado(perfil.username)) {
-          req.usuarioId = nuvem.garantirUsuario(perfil.username, perfil.displayName).id;
+          req.usuarioId = nuvem.garantirUsuario(perfil.username, perfil.displayName, perfil.avatarUrl).id;
           req.avatar = perfil.avatarUrl;
         } else req.naoLiberado = perfil.username;
       }
@@ -264,7 +264,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
       login: u.login,
       nome: u.nome,
       raizId: nuvem.raiz(uid).id,
-      avatar: req.avatar,
+      avatar: req.avatar || u.avatar,
       loginDev: config.loginDev,
       administrador: config.administradores.includes(u.login.toLowerCase()),
     };

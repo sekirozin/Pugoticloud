@@ -163,6 +163,10 @@ const MIGRACOES: string[] = [
   );
   CREATE INDEX autorizacoes_desktop_expira ON autorizacoes_desktop(expira_em);
   `,
+  // 4: perfil mínimo da conta para clientes autenticados por dispositivo.
+  `
+  ALTER TABLE usuarios ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function abrirDb(caminho: string): Db {
