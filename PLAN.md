@@ -16,6 +16,8 @@
 
 Testes de servidor, TypeScript, compilação da interface e checagem nativa Rust. Testes de Chromium cobrem autorização com Auth simulado e assistente com IPC simulado. Ver comandos e limites em `fonte/desktop/README.md`. O ambiente CachyOS precisou de WebKitGTK extraído em `.dev/native` para a checagem nativa, sem instalar pacotes no sistema. Rust foi instalado no perfil do usuário, sem alterar o PATH do shell.
 
+Resultado local: 6 testes Node, 2 testes Rust e 2 testes Chromium aprovados; Svelte sem erros ou avisos. Schemas gerados pelo Tauri ficam fora do versionamento, assim como binários e caches. A automação do GitHub compila as prévias de Linux e Windows sem fazer deploy.
+
 ## Próximos passos
 
 1. Validar a prévia nativa e o cofre de credenciais em CachyOS e Windows 11.
