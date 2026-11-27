@@ -9,7 +9,7 @@ name = "pugoticloud_desktop"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [[bin]]
-name = "pugoticloud"
+name = "pugoticloud-desktop"
 path = "src/main.rs"
 required-features = ["desktop"]
 
