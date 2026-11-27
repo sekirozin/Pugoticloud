@@ -2,6 +2,8 @@
 
 ## Estado atual
 
+27/11/2026: desktop 0.3 ganhou uma área de trabalho persistente inspirada no cliente Nextcloud, com Status, Pastas, Atividade e Configurações. O fluxo de autorização agora solicita login novo (`prompt=login`) mesmo quando o navegador já possui sessão. `sekiro` é administrador explícito por configuração separada da lista de usuários liberados, e o papel aparece no cliente. O motor de sincronização continua como próxima etapa; esta versão organiza e expõe o estado real sem simular transferências.
+
 27/11/2026: assistente desktop 0.2 simplificado a partir dos padrões públicos do Nextcloud Desktop, sem REA. Servidor oficial fica pré-configurado e recolhido em "Outro servidor"; conexão e abertura do Auth foram unificadas; seleção de pastas ganhou texto direto; e uma tela final real explica o estado salvo e que a sincronização ainda será implementada. Instalador Windows validado e instalado localmente. Verificação Svelte e 2 testes Chromium aprovados.
 
 27/11/2026: primeira etapa do desktop para CachyOS e Windows 11 implementada. Fluxo solicitado: escolher servidor → entrar pelo Pugotilab Auth no navegador → escolher o que sincronizar e a pasta local. Fonte Tauri/Svelte/Rust em `fonte/desktop`; migração 3 e autorização por dispositivo no servidor. A interface salva e recupera preferências, mas ainda não transfere arquivos.
@@ -11,6 +13,8 @@
 - Servidor configurável antes do login; HTTPS obrigatório fora do loopback.
 - Login pelo navegador com código de confirmação, credencial revogável por dispositivo e armazenamento no cofre do sistema.
 - Escolha entre todas as pastas ou pastas específicas, incluindo subpastas.
+- Toda autorização de um novo dispositivo exige credenciais novamente; a sessão existente no navegador não é revogada.
+- `PUGOTICLOUD_ADMINISTRADORES` define administradores sem conceder acesso a contas fora de `PUGOTICLOUD_USUARIOS`; valor inicial: `sekiro`.
 - Primeira versão futura usará arquivos completos no disco; arquivos sob demanda serão posteriores.
 - Push do código autorizado pelo usuário ao concluir. Publicação da API em produção é uma etapa separada, com backup e aprovação.
 

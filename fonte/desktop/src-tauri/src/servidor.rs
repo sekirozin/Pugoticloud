@@ -55,6 +55,8 @@ pub struct Perfil {
     pub login: String,
     pub nome: String,
     pub raiz_id: String,
+    #[serde(default)]
+    pub administrador: bool,
 }
 
 #[derive(Clone, Deserialize)]

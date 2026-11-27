@@ -19,7 +19,7 @@ async function ambiente() {
   const nuvem = new Nuvem(db, new Armazem(join(dir, 'blocos')), carregarChaves({ hex: novaChaveMestraHex() }));
   const config: Config = { porta: 3170, host: '127.0.0.1', dados: dir, arquivoChave: '', origem,
     loginDev: true, loginDevConteiner: false, web: join(dir, 'web'), producao: false,
-    usuarios: ['alice', 'bob'], urlPerfil: null, urlLogin: 'https://auth.example/auth', urlSair: 'https://auth.example/logout' };
+    usuarios: ['alice', 'bob'], administradores: ['alice'], urlPerfil: null, urlLogin: 'https://auth.example/auth', urlSair: 'https://auth.example/logout' };
   const app = await criarApp(nuvem, config);
   const alice = nuvem.garantirUsuario('alice', 'Alice');
   const bob = nuvem.garantirUsuario('bob', 'Bob');
@@ -52,6 +52,7 @@ test('servidor → autorização no navegador → Bearer → pastas; consulta re
     assert.deepEqual((await a.consultar(login.segredo)).json(), r);
     const auth = { authorization: `Bearer ${r.token}` };
     const eu = (await a.app.inject({ url: '/api/eu', headers: auth })).json();
+    assert.equal(eu.administrador, true);
     assert.equal(eu.login, 'alice');
     assert.equal((await a.app.inject({ url: `/api/nos/${eu.raizId}/itens`, headers: auth })).statusCode, 200);
     assert.equal((await a.app.inject({ url: `/api/nos/${a.nuvem.raiz(a.bob.id).id}/itens`, headers: auth })).statusCode, 404);

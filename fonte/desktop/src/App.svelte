@@ -3,9 +3,10 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   type Pasta = { id: string; nome: string };
-  type Config = { servidor: string; perfil: { nome: string; login: string; raizId: string }; selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] } };
+  type Config = { servidor: string; perfil: { nome: string; login: string; raizId: string; administrador?: boolean }; selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] } };
   type Login = { id: string; codigo: string; expiraEm: number; intervalo: number };
   let etapa = $state(1);
+  let aba = $state<'status' | 'pastas' | 'atividade' | 'configuracoes'>('status');
   let endereco = $state('https://pugoticloud.pugotilab.com');
   let servidor = $state('');
   let nome = $state('Meu computador');
@@ -56,7 +57,7 @@
     config = c; servidor = c.servidor;
     tudo = c.selecao?.tudo ?? true; pastaLocal = c.selecao?.pastaLocal ?? '';
     selecionadas = c.selecao?.pastas ?? [];
-    if (c.selecao && !editar) { etapa = 3; return; }
+    if (c.selecao && !editar) { etapa = 3; aba = 'status'; return; }
     etapa = 2; caminho = [{ id: c.perfil.raizId, nome: 'Meus arquivos' }];
     await carregar(false);
   }
@@ -80,7 +81,7 @@
   async function salvar() {
     await executar(async () => {
       config = await invoke<Config>('salvar_selecao', { selecao: { pastaLocal, tudo, pastas: selecionadas } });
-      etapa = 3;
+      etapa = 3; aba = 'status';
     });
   }
   async function voltar() {
@@ -94,16 +95,26 @@
 <div class="app">
   <aside>
     <div class="brand"><span class="mark">p.</span>pugoticloud</div>
+    {#if etapa < 3}
     <div class="intro"><span class="eyebrow">CONFIGURAÇÃO RÁPIDA</span><h1>Conecte e escolha.</h1><p>O navegador cuida do acesso. Você só decide onde os arquivos ficarão.</p></div>
     <ol class="steps" aria-label="Etapas da conexão">
       {#each ['Conectar', 'Escolher pastas', 'Pronto'] as titulo, i}
         <li class:active={etapa === i + 1} class:done={etapa > i + 1} aria-current={etapa === i + 1 ? 'step' : undefined}><span>{etapa > i + 1 ? '✓' : `0${i + 1}`}</span><div>{titulo}<small>{['Autorize no navegador', 'Defina local e conteúdo', 'Revise a configuração'][i]}</small></div></li>
       {/each}
     </ol>
-    <footer>DESKTOP <span>Prévia · 0.2</span></footer>
+    {:else if config}
+      <div class="side-account"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}</span><div><strong>{config.perfil.nome}</strong><small>@{config.perfil.login}</small></div>{#if config.perfil.administrador}<span class="admin-badge">Administrador</span>{/if}</div>
+      <nav class="app-nav" aria-label="Navegação principal">
+        <button class:active={aba === 'status'} onclick={() => aba = 'status'}><span>◉</span>Status</button>
+        <button class:active={aba === 'pastas'} onclick={() => aba = 'pastas'}><span>□</span>Pastas</button>
+        <button class:active={aba === 'atividade'} onclick={() => aba = 'atividade'}><span>≡</span>Atividade</button>
+        <button class:active={aba === 'configuracoes'} onclick={() => aba = 'configuracoes'}><span>⚙</span>Configurações</button>
+      </nav>
+    {/if}
+    <footer>DESKTOP <span>Prévia · 0.3</span></footer>
   </aside>
-  <main>
-    <header><span>CONFIGURAR COMPUTADOR</span><span>0{etapa} / 03</span></header>
+  <main class:dashboard={etapa === 3}>
+    <header><span>{etapa === 3 ? 'PUGOTICLOUD DESKTOP' : 'CONFIGURAR COMPUTADOR'}</span><span>{etapa === 3 ? servidor.replace(/^https?:\/\//, '') : `0${etapa} / 03`}</span></header>
     {#if !nativo}<div class="notice">Prévia da interface. Abra o aplicativo desktop para conectar uma conta.</div>{/if}
     {#if erro}<div class="error" role="alert">{erro}</div>{/if}
     {#if aviso}<div class="notice" role="status">{aviso}</div>{/if}
@@ -131,6 +142,27 @@
         <button class="text" onclick={voltar} disabled={ocupado}>Usar outra conta</button>
       </section>
     {:else if etapa === 3 && config}
+      <section class="workspace">
+        {#if aba === 'status'}
+          <div class="page-title"><div><span class="eyebrow">VISÃO GERAL</span><h2>Seu Pugoticloud</h2><p>Conta conectada e configuração deste computador.</p></div><span class="state-chip"><i></i>Conectado</span></div>
+          <div class="status-card"><div class="status-icon">✓</div><div><strong>Sincronização preparada</strong><span>A conexão está pronta. O motor de sincronização de arquivos será a próxima etapa.</span></div></div>
+          <div class="workspace-grid">
+            <article><small>CONTA</small><div class="identity"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}</span><div><strong>{config.perfil.nome}</strong><span>@{config.perfil.login}</span></div></div>{#if config.perfil.administrador}<span class="admin-badge wide">Administrador do Pugoticloud</span>{/if}</article>
+            <article><small>PASTA LOCAL</small><strong class="path">{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas' : `${selecionadas.length} pasta(s) selecionada(s)`}</span><button class="inline-action" onclick={() => aba = 'pastas'}>Gerenciar pastas →</button></article>
+          </div>
+        {:else if aba === 'pastas'}
+          <div class="page-title"><div><span class="eyebrow">SINCRONIZAÇÃO</span><h2>Pastas</h2><p>Escolha o conteúdo que ficará disponível neste computador.</p></div><button class="secondary" onclick={() => configurar(config!, true)}>Editar seleção</button></div>
+          <article class="folder-card"><div class="folder-large">□</div><div><strong>{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas da nuvem' : `${selecionadas.length} pasta(s) escolhida(s), incluindo subpastas`}</span></div><span class="state-muted">Preparada</span></article>
+          <div class="info-card"><strong>Os arquivos ainda não são transferidos</strong><span>A seleção está salva. O próximo componente será a fila segura de sincronização, com retomada e tratamento de conflitos.</span></div>
+        {:else if aba === 'atividade'}
+          <div class="page-title"><div><span class="eyebrow">HISTÓRICO</span><h2>Atividade</h2><p>Acompanhe transferências, alterações e conflitos.</p></div></div>
+          <div class="empty-state"><span>≡</span><h3>Nenhuma atividade ainda</h3><p>Quando a sincronização estiver ativa, o histórico deste computador aparecerá aqui.</p></div>
+        {:else}
+          <div class="page-title"><div><span class="eyebrow">PREFERÊNCIAS</span><h2>Configurações</h2><p>Conta, servidor e opções deste computador.</p></div></div>
+          <div class="settings-list"><div><span>Conta</span><strong>{config.perfil.nome} · @{config.perfil.login}</strong></div><div><span>Servidor</span><strong>{servidor}</strong></div><div><span>Pasta local</span><strong>{pastaLocal}</strong></div></div>
+          <button class="secondary danger-soft" onclick={voltar} disabled={ocupado}>Desconectar e usar outra conta</button>
+        {/if}
+      </section>
       <section class="complete"><div class="success" aria-hidden="true">✓</div><span class="eyebrow">CONFIGURAÇÃO CONCLUÍDA</span><h2>Tudo pronto neste computador</h2><p>Sua conta e suas pastas foram salvas com segurança.</p>
         <div class="summary"><div><small>Conta</small><strong>{config.perfil.nome}</strong><span>{config.perfil.login}</span></div><div><small>Pasta local</small><strong>{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas' : `${selecionadas.length} pasta(s) selecionada(s)`}</span></div></div>
         <div class="preview-note"><strong>Próxima etapa do desenvolvimento</strong><span>A sincronização automática ainda não está disponível nesta prévia. Por enquanto, seus arquivos continuam acessíveis pelo navegador.</span></div>

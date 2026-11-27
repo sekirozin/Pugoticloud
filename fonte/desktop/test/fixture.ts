@@ -59,6 +59,7 @@ const app = await criarApp(nuvem, {
   web: join(dir, "sem-web"),
   producao: false,
   usuarios: ["teste"],
+  administradores: ["teste"],
   urlPerfil: "http://127.0.0.1:3198/profile",
   urlLogin: "http://127.0.0.1:3198/auth",
   urlSair: "http://127.0.0.1:3198/logout",

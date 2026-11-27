@@ -259,7 +259,15 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
   app.get('/api/eu', async (req) => {
     const uid = exigir(req);
     const u = nuvem.usuario(uid)!;
-    return { id: u.id, login: u.login, nome: u.nome, raizId: nuvem.raiz(uid).id, avatar: req.avatar, loginDev: config.loginDev };
+    return {
+      id: u.id,
+      login: u.login,
+      nome: u.nome,
+      raizId: nuvem.raiz(uid).id,
+      avatar: req.avatar,
+      loginDev: config.loginDev,
+      administrador: config.administradores.includes(u.login.toLowerCase()),
+    };
   });
 
   // ---------- explorador ----------

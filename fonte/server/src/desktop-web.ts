@@ -41,6 +41,7 @@ async function iniciar() {
       if (!c.loginPugotilab) { estado.textContent = 'O login Pugotilab não está configurado neste servidor.'; return; }
       const url = new URL(c.urlLogin);
       url.searchParams.set('return', location.href);
+      url.searchParams.set('prompt', 'login');
       const a = document.querySelector('#login'); a.href = url.href; a.hidden = false;
     }
   }

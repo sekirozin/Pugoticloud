@@ -8,6 +8,7 @@ services:
     environment:
       PUGOTICLOUD_ORIGEM: https://pugoticloud.pugotilab.com
       PUGOTICLOUD_USUARIOS: sekiro
+      PUGOTICLOUD_ADMINISTRADORES: sekiro
       PUGOTILAB_PROFILE_URL: http://pugotilab-auth:8080/auth/api/profile
     volumes:
       - /DATA/AppData/pugoticloud/dados:/dados

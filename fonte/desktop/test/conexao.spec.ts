@@ -5,7 +5,9 @@ test("autorização real da API pelo navegador, com Auth simulado e repetição 
   request,
 }) => {
   const erros: string[] = [];
+  let urlLogin = "";
   page.on("pageerror", (e) => erros.push(e.message));
+  page.on("request", (r) => { if (r.url().startsWith("http://127.0.0.1:3198/auth?")) urlLogin = r.url(); });
   const url = "http://127.0.0.1:3197";
   const headers = { "x-pugoti": "1" };
   const inicio = await request.post(url + "/api/desktop/autorizacoes", {
@@ -16,6 +18,7 @@ test("autorização real da API pelo navegador, com Auth simulado e repetição 
   const a = await inicio.json();
   await page.goto(url + "/desktop/autorizar/" + a.id);
   await page.getByRole("link", { name: "Entrar com Pugotilab Auth" }).click();
+  expect(new URL(urlLogin).searchParams.get("prompt")).toBe("login");
   await expect(page.getByText("PC de teste", { exact: true })).toBeVisible();
   await page.getByLabel("Digite o código que aparece no app").fill(a.codigo);
   await page.getByRole("button", { name: "Autorizar computador" }).click();
@@ -42,7 +45,7 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
     const w = window as any;
     w.isTauri = true;
     let autorizado = false;
-    const perfil = { nome: "Conta de teste", login: "teste", raizId: "raiz" };
+    const perfil = { nome: "Conta de teste", login: "teste", raizId: "raiz", administrador: true };
     let config = {
       servidor: "https://cloud.example/",
       perfil,
@@ -111,11 +114,14 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
   await page.getByLabel("Somente as pastas que eu escolher").check();
   await page.getByRole("checkbox", { name: "Documentos" }).check();
   await page.getByRole("button", { name: "Concluir configuração" }).click();
-  await expect(page.getByRole("heading", { name: "Tudo pronto neste computador" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Seu Pugoticloud" })).toBeVisible();
+  await expect(page.getByText("Administrador do Pugoticloud")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Tudo pronto neste computador" })).toBeVisible();
-  await expect(page.getByText("A sincronização automática", { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: "Alterar pastas" }).click();
+  await expect(page.getByRole("heading", { name: "Seu Pugoticloud" })).toBeVisible();
+  await page.screenshot({ path: "test-results/dashboard.png", fullPage: true });
+  await page.locator(".app-nav").getByRole("button").filter({ hasText: "Pastas" }).click();
+  await expect(page.getByRole("heading", { name: "Pastas" })).toBeVisible();
+  await page.getByRole("button", { name: "Editar seleção" }).click();
   await expect(
     page.getByRole("checkbox", { name: "Documentos" }),
   ).toBeChecked();
