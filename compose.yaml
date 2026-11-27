@@ -1,7 +1,7 @@
-# Pugoticloud no ZimaOS (teste aprovado pelo usuário em 26/11). Nextcloud continua em cloud.pugotilab.com.
+# Pugoticloud no ZimaOS (release 20261127b = 20261127 + front com progresso/ETA por lote). Nextcloud continua em cloud.pugotilab.com.
 services:
   pugoticloud:
-    image: pugoticloud:20261126
+    image: pugoticloud:20261127-envios
     build: ./fonte
     container_name: pugoticloud
     user: "999:1000"          # sekiro:samba, dono das pastas abaixo
