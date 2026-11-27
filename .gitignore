@@ -1,0 +1,8 @@
+node_modules/
+.dev/
+*.db
+*.db-wal
+*.db-shm
+*.hex
+dados/
+dist/

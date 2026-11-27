@@ -1,0 +1,114 @@
+server {
+  listen 80;
+  server_name pugotilab.com;
+
+  location /auth/ {
+    proxy_pass http://pugotilab-auth:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location = /auth {
+    proxy_pass http://pugotilab-auth:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location = /money {
+    return 302 /money/;
+  }
+
+  location /money/ {
+    proxy_pass http://pugotimoney:3000/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location /api/ {
+    proxy_pass http://pugotimoney:3000/api/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location = /read {
+    return 302 /read/;
+  }
+
+  location = /list {
+    return 302 /list/;
+  }
+
+  location /list/ {
+    proxy_pass http://pugotilist:3020/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location /read/ {
+    resolver 127.0.0.11 valid=10s;
+    set $read_upstream pugotiread:8099;
+    proxy_pass http://$read_upstream/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location = /duel {
+    return 301 https://duel.pugotilab.com/;
+  }
+
+  location ^~ /duel/ {
+    rewrite ^/duel/(.*)$ https://duel.pugotilab.com/$1 permanent;
+  }
+
+  location ~* ^/downloads/.+\.apk$ {
+    root /usr/share/nginx/html;
+    types { application/vnd.android.package-archive apk; }
+    default_type application/vnd.android.package-archive;
+    add_header Content-Disposition "attachment" always;
+    try_files $uri =404;
+  }
+
+  location / {
+    root /usr/share/nginx/html;
+    try_files $uri $uri/ /index.html;
+  }
+}
+
+server {
+  listen 80;
+  server_name list.pugotilab.com;
+
+  location / {
+    proxy_pass http://pugotilist:3020;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+}
+
+# Pugoticloud (teste, 26/11). Nextcloud continua em cloud.pugotilab.com.
+server {
+  listen 80;
+  server_name pugoticloud.pugotilab.com;
+  client_max_body_size 16m;          # blocos de até 8 MiB + lista de blocos no início do envio
+
+  location / {
+    proxy_pass http://pugoticloud:3170;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Upgrade $http_upgrade;               # WebSocket /api/ws
+    proxy_set_header Connection $http_connection;
+    proxy_request_buffering off;                          # bloco vai direto, sem arquivo temporário no disco
+    proxy_buffering off;                                  # download em streaming
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+  }
+}

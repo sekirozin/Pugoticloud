@@ -1,0 +1,26 @@
+# Pugoticloud no ZimaOS (teste aprovado pelo usuário em 26/11). Nextcloud continua em cloud.pugotilab.com.
+services:
+  pugoticloud:
+    image: pugoticloud:20261126
+    build: ./fonte
+    container_name: pugoticloud
+    user: "999:1000"          # sekiro:samba, dono das pastas abaixo
+    environment:
+      PUGOTICLOUD_ORIGEM: https://pugoticloud.pugotilab.com
+      PUGOTICLOUD_USUARIOS: sekiro
+      PUGOTILAB_PROFILE_URL: http://pugotilab-auth:8080/auth/api/profile
+    volumes:
+      - /DATA/AppData/pugoticloud/dados:/dados
+    secrets:
+      - pugoticloud_chave
+    networks:
+      - pugotilab
+    mem_limit: 256m
+    cpus: 1.0
+    restart: unless-stopped
+secrets:
+  pugoticloud_chave:
+    file: /DATA/AppData/pugoticloud-segredos/chave.hex
+networks:
+  pugotilab:
+    external: true

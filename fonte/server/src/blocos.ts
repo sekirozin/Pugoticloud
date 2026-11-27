@@ -1,0 +1,41 @@
+// Armazém de blocos cifrados no disco: <raiz>/ab/cd/<id>. Escrita atômica (tmp + rename).
+import { mkdir, open, readFile, rename } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+
+export class Armazem {
+  readonly raiz: string;
+
+  constructor(raiz: string) {
+    this.raiz = raiz;
+  }
+
+  private caminho(id: string): string {
+    if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Id de bloco inválido');
+    return join(this.raiz, id.slice(0, 2), id.slice(2, 4), id);
+  }
+
+  async gravar(id: string, dado: Buffer): Promise<void> {
+    const destino = this.caminho(id);
+    await mkdir(join(destino, '..'), { recursive: true });
+    const tmp = `${destino}.${randomBytes(6).toString('hex')}.tmp`;
+    const fh = await open(tmp, 'wx', 0o600);
+    try {
+      await fh.writeFile(dado);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    await rename(tmp, destino);
+  }
+
+  ler(id: string): Promise<Buffer> {
+    return readFile(this.caminho(id));
+  }
+
+  /** Síncrono de propósito: a coleta apaga banco e arquivo sem ceder o event loop entre os dois. */
+  apagarAgora(id: string): void {
+    rmSync(this.caminho(id), { force: true });
+  }
+}
