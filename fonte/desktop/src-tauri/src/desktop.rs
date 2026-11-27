@@ -227,12 +227,23 @@ async fn listar_pastas(
 }
 
 #[tauri::command]
+fn pasta_local_padrao() -> Result<String, String> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        .ok_or("Pasta pessoal indisponível")?;
+    Ok(std::path::PathBuf::from(home).join("Pugoticloud").to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 async fn salvar_selecao(
     app: tauri::AppHandle,
     selecao: Selecao,
     estado: State<'_, Estado>,
 ) -> Result<Configuracao, String> {
     let mut c = conexao(&estado)?;
+    let padrao = pasta_local_padrao()?;
+    if selecao.pasta_local == padrao {
+        std::fs::create_dir_all(&padrao).map_err(|_| "Não foi possível criar a pasta padrão")?;
+    }
     let path = std::fs::canonicalize(&selecao.pasta_local)
         .map_err(|_| "Escolha uma pasta local existente")?;
     if !path.is_dir() || path.parent().is_none() {
@@ -293,6 +304,7 @@ pub fn run() {
             consultar_login,
             carregar_conexao,
             listar_pastas,
+            pasta_local_padrao,
             salvar_selecao
         ])
         .run(tauri::generate_context!())

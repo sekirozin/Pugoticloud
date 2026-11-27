@@ -84,6 +84,8 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
               ],
               proximo: null,
             };
+          case "pasta_local_padrao":
+            return "/home/teste/Pugoticloud";
           case "plugin:dialog|open":
             return "/tmp/Pugoticloud";
           case "salvar_selecao":
@@ -99,18 +101,19 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
     };
   });
   await page.goto("/");
-  await page.getByText("Outro servidor").click();
+  await page.getByText("Alterar servidor").click();
   await page
     .getByLabel("Endereço do servidor")
     .fill("https://invalido.example");
-  await page.getByRole("button", { name: "Entrar com Pugotilab Auth" }).click();
+  await page.getByRole("button", { name: "Entrar com Pugotilab" }).click();
   await expect(page.getByRole("alert")).toContainText("Servidor incompatível");
   await page.getByLabel("Endereço do servidor").fill("https://cloud.example");
-  await page.getByRole("button", { name: "Entrar com Pugotilab Auth" }).click();
+  await page.getByRole("button", { name: "Entrar com Pugotilab" }).click();
   await expect(
     page.getByRole("heading", { name: "Escolha o que fica neste computador" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Pasta neste computador" }).click();
+  await expect(page.getByText("/home/teste/Pugoticloud")).toBeVisible();
+  await page.getByRole("button", { name: "Pasta local" }).click();
   await page.getByLabel("Somente as pastas que eu escolher").check();
   await page.getByRole("checkbox", { name: "Documentos" }).check();
   await page.getByRole("button", { name: "Concluir configuração" }).click();

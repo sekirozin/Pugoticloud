@@ -56,7 +56,7 @@
   }
   async function configurar(c: Config, editar = false) {
     config = c; servidor = c.servidor;
-    tudo = c.selecao?.tudo ?? true; pastaLocal = c.selecao?.pastaLocal ?? '';
+    tudo = c.selecao?.tudo ?? true; pastaLocal = c.selecao?.pastaLocal ?? await invoke<string>('pasta_local_padrao');
     selecionadas = c.selecao?.pastas ?? [];
     if (c.selecao && !editar) { etapa = 3; aba = 'status'; return; }
     etapa = 2; caminho = [{ id: c.perfil.raizId, nome: 'Meus arquivos' }];
@@ -120,10 +120,10 @@
     {#if erro}<div class="error" role="alert">{erro}</div>{/if}
     {#if aviso}<div class="notice" role="status">{aviso}</div>{/if}
     {#if etapa === 1}
-      <section class="welcome"><div class="symbol" aria-hidden="true">◎</div><h2>Conectar ao Pugoticloud</h2><p>Vamos abrir o Pugotilab Auth no navegador para autorizar este computador.</p>
+      <section class="welcome"><div class="symbol" aria-hidden="true">◎</div><h2>Bem-vindo ao Pugoticloud</h2><p>Conecte sua conta para acessar seus arquivos neste computador.</p>
         <form onsubmit={e => { e.preventDefault(); conectar(); }}>
           <label for="nome">Nome deste computador</label><input id="nome" bind:value={nome} maxlength="80" required disabled={ocupado || !!login}>
-          <details class="advanced"><summary>Outro servidor</summary><label for="servidor">Endereço do servidor</label><input id="servidor" bind:value={endereco} placeholder="https://nuvem.exemplo.com" spellcheck="false" autocomplete="url" required disabled={ocupado || !!login}></details>
+          <details class="advanced"><summary>Alterar servidor</summary><label for="servidor">Endereço do servidor</label><input id="servidor" bind:value={endereco} placeholder="https://nuvem.exemplo.com" spellcheck="false" autocomplete="url" required disabled={ocupado || !!login}></details>
           {#if login}<div class="code"><small>Confirme este código no navegador</small><strong>{login.codigo}</strong><span>Aguardando sua autorização…</span></div><button type="button" class="secondary reopen" onclick={() => executar(async () => { await invoke('abrir_login'); })} disabled={ocupado}>Abrir navegador novamente ↗</button>
           {:else}<button class="primary" disabled={ocupado || !nativo || !nome.trim()}>{ocupado ? 'Conectando…' : 'Entrar com Pugotilab Auth'} <span>↗</span></button>{/if}
         </form>
@@ -132,7 +132,7 @@
     {:else if etapa === 2 && config}
       <section class="folders"><h2>Escolha o que fica neste computador</h2><p>Você pode trazer tudo ou apenas algumas pastas.</p>
         <div class="account"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}</span><div><strong>{config.perfil.nome}</strong><small>{config.perfil.login} · {servidor}</small></div></div>
-        <div class="local"><div><label for="escolher-local">Pasta neste computador</label><span>{pastaLocal || 'Escolha uma pasta local'}</span></div><button id="escolher-local" class="secondary" onclick={escolherLocal} disabled={ocupado}>Escolher…</button></div>
+        <div class="local"><div><label for="escolher-local">Pasta local</label><span>{pastaLocal || 'Carregando pasta padrão…'}</span></div><button id="escolher-local" class="secondary" onclick={escolherLocal} disabled={ocupado}>Alterar…</button></div>
         <fieldset disabled={ocupado}><legend>Pastas da nuvem</legend><label class="option"><input type="radio" name="modo" checked={tudo} onchange={() => tudo = true}>Todos os arquivos e pastas</label><label class="option"><input type="radio" name="modo" checked={!tudo} onchange={() => tudo = false}>Somente as pastas que eu escolher</label></fieldset>
         {#if !tudo}<div class="browser"><nav aria-label="Caminho da pasta">{#each caminho as p, i}<button disabled={ocupado} onclick={() => navegar(p, i)}>{p.nome}</button>{#if i < caminho.length - 1}<span>/</span>{/if}{/each}</nav>
           <div class="folder-list">{#each pastas as p}<div class="folder-row"><label><input type="checkbox" checked={selecionadas.includes(p.id)} onchange={() => selecionar(p.id)} disabled={ocupado}><span aria-hidden="true">▱</span>{p.nome}</label><button aria-label={`Abrir ${p.nome}`} onclick={() => navegar(p)} disabled={ocupado}>→</button></div>{/each}

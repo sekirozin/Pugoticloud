@@ -660,3 +660,17 @@ main.dashboard { max-width: 980px; }
     filter: brightness(1.08);
   }
 }
+
+.app:has(.welcome), .app:has(.folders) { grid-template-columns: 1fr; background: #f5f7f9; color: #202a33; color-scheme: light; }
+.app:has(.welcome) aside, .app:has(.folders) aside { height: auto; position: static; background: #f5f7f9; border: 0; padding: 22px 36px 0; align-items: center; }
+.app:has(.welcome) .intro, .app:has(.folders) .intro, .app:has(.welcome) aside footer, .app:has(.folders) aside footer, .app:has(.welcome) main > header, .app:has(.folders) main > header { display: none; }
+.app:has(.welcome) .steps, .app:has(.folders) .steps { display: flex; gap: 14px; margin: 14px 0 0; padding: 0; }
+.app:has(.welcome) .steps li, .app:has(.folders) .steps li { width: auto; }
+.app:has(.welcome) .steps small, .app:has(.folders) .steps small { display: none; }
+.app:has(.welcome) main, .app:has(.folders) main { overflow-y: auto; padding: 18px 24px 35px; }
+.app:has(.welcome) .welcome, .app:has(.folders) .folders { max-width: 620px; margin: 0 auto; padding: 30px 42px; background: white; color: #202a33; border: 1px solid #dce4ea; border-radius: 14px; box-shadow: 0 12px 35px #1c334012; }
+.app:has(.welcome) input, .app:has(.folders) input:not([type="radio"]):not([type="checkbox"]), .app:has(.welcome) .advanced, .app:has(.folders) .local, .app:has(.folders) .account, .app:has(.folders) .browser { background: #f8fafb; color: #202a33; border-color: #d4dee5; }
+.app:has(.welcome) .primary, .app:has(.folders) .primary { background: #1673bd; color: white; }
+.app:has(.welcome) p, .app:has(.folders) p, .app:has(.folders) .local span { color: #536577; }
+.app:has(.folders) .local span { font-size: 13px; }
+@media (max-width: 680px) { .app:has(.welcome) .welcome, .app:has(.folders) .folders { padding: 24px; } }
