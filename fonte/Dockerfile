@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
+COPY desktop/package.json desktop/
 RUN npm ci --workspace @pugoticloud/server --omit=dev --include-workspace-root=false && npm cache clean --force
 COPY server/src server/src
 COPY web/dist web/dist

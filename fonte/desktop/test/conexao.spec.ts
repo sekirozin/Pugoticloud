@@ -1,0 +1,132 @@
+import { test, expect } from "@playwright/test";
+
+test("autorização real da API pelo navegador, com Auth simulado e repetição da consulta", async ({
+  page,
+  request,
+}) => {
+  const erros: string[] = [];
+  page.on("pageerror", (e) => erros.push(e.message));
+  const url = "http://127.0.0.1:3197";
+  const headers = { "x-pugoti": "1" };
+  const inicio = await request.post(url + "/api/desktop/autorizacoes", {
+    headers,
+    data: { nome: "PC de teste" },
+  });
+  expect(inicio.ok()).toBeTruthy();
+  const a = await inicio.json();
+  await page.goto(url + "/desktop/autorizar/" + a.id);
+  await page.getByRole("link", { name: "Entrar com Pugotilab Auth" }).click();
+  await expect(page.getByText("PC de teste", { exact: true })).toBeVisible();
+  await page.getByLabel("Digite o código que aparece no app").fill(a.codigo);
+  await page.getByRole("button", { name: "Autorizar computador" }).click();
+  await expect(page.getByRole("status")).toContainText("Computador autorizado");
+  const r = await request.post(url + "/api/desktop/consultar", {
+    headers,
+    data: { segredo: a.segredo },
+  });
+  const cred = await r.json();
+  expect(cred.estado).toBe("autorizado");
+  const eu = await request.get(url + "/api/eu", {
+    headers: { authorization: `Bearer ${cred.token}` },
+  });
+  expect((await eu.json()).login).toBe("teste");
+  expect(erros).toEqual([]);
+});
+
+test("assistente servidor → conta → pastas, seleção local e restauração da configuração via IPC simulado", async ({
+  page,
+}) => {
+  const erros: string[] = [];
+  page.on("pageerror", (e) => erros.push(e.message));
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.isTauri = true;
+    let autorizado = false;
+    const perfil = { nome: "Conta de teste", login: "teste", raizId: "raiz" };
+    let config = {
+      servidor: "https://cloud.example/",
+      perfil,
+      selecao: null as any,
+    };
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args: any = {}) => {
+        switch (cmd) {
+          case "carregar_conexao":
+            return JSON.parse(
+              sessionStorage.getItem("fixture-config") || "null",
+            );
+          case "descobrir_servidor":
+            if (args.endereco !== "https://cloud.example")
+              throw "Servidor incompatível";
+            return "https://cloud.example/";
+          case "iniciar_login":
+            return {
+              id: "teste",
+              codigo: "ABCD1234",
+              intervalo: 0.01,
+              expiraEm: Date.now() + 60000,
+            };
+          case "abrir_login":
+            autorizado = true;
+            return;
+          case "consultar_login":
+            return autorizado
+              ? { estado: "autorizado", config }
+              : { estado: "pendente" };
+          case "listar_pastas":
+            return {
+              itens: [
+                { id: "docs", nome: "Documentos" },
+                { id: "fotos", nome: "Fotos" },
+              ],
+              proximo: null,
+            };
+          case "plugin:dialog|open":
+            return "/tmp/Pugoticloud";
+          case "salvar_selecao":
+            config.selecao = args.selecao;
+            sessionStorage.setItem("fixture-config", JSON.stringify(config));
+            return config;
+          case "cancelar_login":
+            return;
+          default:
+            throw new Error("Comando inesperado: " + cmd);
+        }
+      },
+    };
+  });
+  await page.goto("/");
+  await page
+    .getByLabel("Endereço do servidor")
+    .fill("https://invalido.example");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.getByRole("alert")).toContainText("Servidor incompatível");
+  await page.getByLabel("Endereço do servidor").fill("https://cloud.example");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Conecte sua conta" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Entrar com Pugotilab Auth" }).click();
+  await expect(
+    page.getByRole("heading", { name: "O que vem com você?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Pasta neste computador" }).click();
+  await page.getByLabel("Somente as pastas que eu escolher").check();
+  await page.getByRole("checkbox", { name: "Documentos" }).check();
+  await page.getByRole("button", { name: "Salvar configuração" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Preferências salvas neste computador.",
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("checkbox", { name: "Documentos" }),
+  ).toBeChecked();
+  await expect(
+    page.getByText("/tmp/Pugoticloud", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("A transferência automática", { exact: false }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/pastas.png", fullPage: true });
+  expect(erros).toEqual([]);
+});

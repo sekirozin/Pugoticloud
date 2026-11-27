@@ -3,13 +3,17 @@
   "private": true,
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "desktop"
   ],
   "scripts": {
     "dev": "npm run dev -w @pugoticloud/server",
     "build": "npm run build -w @pugoticloud/web",
     "test": "npm test -w @pugoticloud/server",
     "check": "npm run check -w @pugoticloud/server && npm run check -w @pugoticloud/web",
+    "desktop:dev": "npm run tauri -w @pugoticloud/desktop -- dev",
+    "desktop:build": "npm run tauri -w @pugoticloud/desktop -- build",
+    "desktop:check": "npm run check -w @pugoticloud/desktop",
     "chave:local": "node -e \"const fs=require('fs');fs.mkdirSync('.dev',{recursive:true});const f='.dev/chave-local.hex';if(!fs.existsSync(f)){fs.writeFileSync(f,require('crypto').randomBytes(32).toString('hex')+'\\n',{mode:0o600});console.log('chave criada em',f)}else console.log('chave já existe:',f)\""
   }
 }

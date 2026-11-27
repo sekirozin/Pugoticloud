@@ -140,6 +140,29 @@ const MIGRACOES: string[] = [
   ALTER TABLE envios ADD COLUMN concluido_no TEXT;
   ALTER TABLE envios ADD COLUMN concluido_conflito INTEGER;
   `,
+  // 3: autorização do desktop e credenciais revogáveis por dispositivo.
+  `
+  CREATE TABLE dispositivos (
+    id TEXT PRIMARY KEY,
+    usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    criado_em INTEGER NOT NULL,
+    expira_em INTEGER NOT NULL,
+    revogado_em INTEGER
+  );
+  CREATE TABLE autorizacoes_desktop (
+    id TEXT PRIMARY KEY,
+    segredo_hash TEXT NOT NULL UNIQUE,
+    token_hash TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    codigo TEXT NOT NULL,
+    expira_em INTEGER NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente', 'autorizado', 'negado')),
+    dispositivo_id TEXT REFERENCES dispositivos(id) ON DELETE CASCADE
+  );
+  CREATE INDEX autorizacoes_desktop_expira ON autorizacoes_desktop(expira_em);
+  `,
 ];
 
 export function abrirDb(caminho: string): Db {

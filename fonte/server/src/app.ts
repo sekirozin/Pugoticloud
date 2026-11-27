@@ -13,6 +13,8 @@ import type { No, Nuvem } from './nuvem.ts';
 import { COOKIE, Limitador, Sessoes } from './sessoes.ts';
 import { exibivelInline } from './mime.ts';
 import { COOKIE_PUGOTILAB, ErroAuthIndisponivel, Pugotilab } from './pugotilab.ts';
+import { Dispositivos } from './dispositivos.ts';
+import { paginaDesktop, estiloDesktop, scriptDesktop } from './desktop-web.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -21,6 +23,7 @@ declare module 'fastify' {
     naoLiberado: string | null;
     /** Foto da conta Pugotilab (só na sessão do auth). */
     avatar: string;
+    dispositivoId: string | null;
   }
 }
 
@@ -88,6 +91,10 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
     trustProxy: config.producao ? 'loopback,linklocal,uniquelocal' : false,
   });
   const sessoes = new Sessoes(nuvem.db);
+  const dispositivos = new Dispositivos(nuvem.db);
+  const limiteDesktop = new Limitador(12, 60_000);
+  const limiteConsulta = new Limitador(120, 60_000);
+  const limiteDecisao = new Limitador(10, 60_000);
   const limiteLogin = new Limitador(10, 60_000);
   const limiteLink = new Limitador(30, 60_000);
   // A foto da conta vem do auth (https://pugotilab.com/auth/avatar/...), com o cookie da sessão.
@@ -102,6 +109,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
   app.decorateRequest('usuarioId', null);
   app.decorateRequest('naoLiberado', null);
   app.decorateRequest('avatar', '');
+  app.decorateRequest('dispositivoId', null);
 
   app.addHook('onRequest', async (req, rep) => {
     rep.header('content-security-policy', CSP);
@@ -123,7 +131,16 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
         if (origem !== esperada) throw new ErroNuvem(403, 'origem', 'Origem recusada');
       }
     }
-    req.usuarioId = sessoes.validar(req.cookies[COOKIE]);
+    // Um Bearer inválido não pode cair silenciosamente na sessão do navegador.
+    if (req.headers.authorization) {
+      const token = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization)?.[1];
+      const dispositivo = token ? dispositivos.validar(token) : null;
+      if (!dispositivo || !liberado(nuvem.usuario(dispositivo.usuario_id)?.login ?? '')) {
+        throw new ErroNuvem(401, 'dispositivo', 'Reconecte este computador');
+      }
+      req.usuarioId = dispositivo.usuario_id;
+      req.dispositivoId = dispositivo.id;
+    } else req.usuarioId = sessoes.validar(req.cookies[COOKIE]);
     // Conta Pugotilab: confere a sessão no pugotilab-auth e aplica a lista de liberados.
     if (!req.usuarioId && pugotilab && req.cookies[COOKIE_PUGOTILAB] && !req.url.startsWith('/api/publico/')) {
       const perfil = await pugotilab.perfil(req.cookies[COOKIE_PUGOTILAB]);
@@ -172,6 +189,53 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
     urlLogin: config.urlLogin,
     urlSair: config.urlSair,
   }));
+
+  // ---------- conexão do desktop ----------
+  app.get('/api/desktop/config', async () => ({
+    produto: 'pugoticloud', protocolo: 1, loginPugotilab: pugotilab !== null,
+  }));
+  app.get('/desktop/autorizar/:id', async (_req, rep) =>
+    rep.header('cache-control', 'no-store').type('text/html').send(paginaDesktop));
+  app.get('/desktop/autorizar.js', async (_req, rep) =>
+    rep.header('cache-control', 'no-cache').type('text/javascript').send(scriptDesktop));
+  app.get('/desktop/autorizar.css', async (_req, rep) =>
+    rep.header('cache-control', 'no-cache').type('text/css').send(estiloDesktop));
+
+  app.post<{ Body: { nome?: unknown } }>('/api/desktop/autorizacoes', async (req) => {
+    if (!pugotilab && !config.loginDev) throw new ErroNuvem(503, 'login_indisponivel', 'Configure o Pugotilab Auth neste servidor');
+    if (!limiteDesktop.permitir(req.ip)) throw new ErroNuvem(429, 'limite', 'Aguarde antes de iniciar outra conexão');
+    return dispositivos.iniciar(req.body?.nome);
+  });
+  app.post<{ Body: { segredo?: unknown } }>('/api/desktop/consultar', async (req) => {
+    if (!limiteConsulta.permitir(req.ip)) throw new ErroNuvem(429, 'limite', 'Aguarde antes de consultar novamente');
+    return dispositivos.consultar(req.body?.segredo);
+  });
+  const exigirNavegador = (req: FastifyRequest) => {
+    const uid = exigir(req);
+    if (req.dispositivoId) throw new ErroNuvem(403, 'navegador', 'Autorize pelo navegador com sua conta Pugotilab');
+    return uid;
+  };
+  app.get<{ Params: { id: string } }>('/api/desktop/autorizacoes/:id', async (req) => {
+    exigirNavegador(req);
+    const a = dispositivos.obter(req.params.id);
+    return { nome: a.nome, estado: a.estado, expiraEm: a.expira_em };
+  });
+  app.post<{ Params: { id: string }; Body: { permitir?: unknown; codigo?: unknown } }>(
+    '/api/desktop/autorizacoes/:id/decidir', async (req) => {
+      const uid = exigirNavegador(req);
+      if (!limiteDecisao.permitir(uid)) throw new ErroNuvem(429, 'limite', 'Muitas tentativas; aguarde um minuto');
+      if (typeof req.body?.permitir !== 'boolean') throw new ErroNuvem(400, 'decisao', 'Decisão inválida');
+      const a = dispositivos.obter(req.params.id);
+      if (req.body.permitir && req.body.codigo !== a.codigo) throw new ErroNuvem(400, 'codigo', 'Confira o código exibido no app');
+      return dispositivos.decidir(a.id, uid, req.body.permitir);
+    });
+  app.get('/api/desktop/dispositivos', async (req) => ({ dispositivos: dispositivos.listar(exigir(req)) }));
+  app.delete<{ Params: { id: string } }>('/api/desktop/dispositivos/:id', async (req) => {
+    const uid = exigir(req);
+    if (req.dispositivoId && req.dispositivoId !== req.params.id) throw new ErroNuvem(403, 'dispositivo', 'Revogue outros computadores pelo navegador');
+    dispositivos.revogar(uid, req.params.id);
+    return { ok: true };
+  });
 
   app.post('/api/auth/dev', async (req, rep) => {
     if (!config.loginDev || !(config.loginDevConteiner || ehLoopback(req.socket.remoteAddress ?? ''))) throw new ErroNuvem(404, 'nao_encontrado', 'Não encontrado');

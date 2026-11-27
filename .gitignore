@@ -6,3 +6,6 @@ node_modules/
 *.hex
 dados/
 dist/
+target/
+test-results/
+playwright-report/

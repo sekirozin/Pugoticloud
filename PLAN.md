@@ -1,0 +1,28 @@
+# Pugoticloud
+
+## Estado atual
+
+27/11/2026: primeira etapa do desktop para CachyOS e Windows 11 implementada. Fluxo solicitado: escolher servidor → entrar pelo Pugotilab Auth no navegador → escolher o que sincronizar e a pasta local. Fonte Tauri/Svelte/Rust em `fonte/desktop`; migração 3 e autorização por dispositivo no servidor. A interface salva e recupera preferências, mas ainda não transfere arquivos.
+
+## Decisões
+
+- Servidor configurável antes do login; HTTPS obrigatório fora do loopback.
+- Login pelo navegador com código de confirmação, credencial revogável por dispositivo e armazenamento no cofre do sistema.
+- Escolha entre todas as pastas ou pastas específicas, incluindo subpastas.
+- Primeira versão futura usará arquivos completos no disco; arquivos sob demanda serão posteriores.
+- Push do código autorizado pelo usuário ao concluir. Publicação da API em produção é uma etapa separada, com backup e aprovação.
+
+## Validação
+
+Testes de servidor, TypeScript, compilação da interface e checagem nativa Rust. Testes de Chromium cobrem autorização com Auth simulado e assistente com IPC simulado. Ver comandos e limites em `fonte/desktop/README.md`. O ambiente CachyOS precisou de WebKitGTK extraído em `.dev/native` para a checagem nativa, sem instalar pacotes no sistema. Rust foi instalado no perfil do usuário, sem alterar o PATH do shell.
+
+## Próximos passos
+
+1. Validar a prévia nativa e o cofre de credenciais em CachyOS e Windows 11.
+2. Preparar publicação da API com backup da migração 3 e validar o Auth real.
+3. Implementar precondições seguras na API e o motor de sincronização com fila persistente, retomada e conflitos.
+4. Acrescentar bandeja, início automático e distribuição assinada.
+
+## Último handoff
+
+Codex, 27/11/2026: assistente desktop e autorização por dispositivo preparados; próxima implementação é o motor de sincronização. Código e estado devem ser enviados ao GitHub antes da atualização do AIcontext, conforme pedido do usuário.
