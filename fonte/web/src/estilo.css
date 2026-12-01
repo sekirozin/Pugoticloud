@@ -192,7 +192,6 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 }
 .lateral a:hover { background: var(--painel2); text-decoration: none; }
 .lateral a.atual { background: var(--acento-suave); color: var(--acento); font-weight: 600; }
-.lateral .novo { margin: 4px 4px 12px; justify-content: flex-start; }
 .conteudo { overflow: auto; position: relative; min-width: 0; }
 .menu-movel { display: none; }
 

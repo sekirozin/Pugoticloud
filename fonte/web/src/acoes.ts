@@ -5,12 +5,6 @@ import { avisar, avisarErro, confirmar, perguntar } from './avisos.svelte.ts';
 import { nomeInvalido, plural } from './formato.ts';
 import { ui, type Aba, type ItemMenu } from './ui.svelte.ts';
 
-/** Pasta onde "Novo" e "Enviar" agem: a pasta aberta ou a raiz do usuário. */
-export function pastaAlvo(): string | null {
-  if (app.rota.tela === 'pasta') return app.rota.id ?? app.eu?.raizId ?? null;
-  return app.eu?.raizId ?? null;
-}
-
 export function recarregar() { app.versao++; }
 
 export async function novaPasta(paiId: string): Promise<No | null> {

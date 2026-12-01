@@ -202,7 +202,7 @@
     <div class="vazio">
       <Icone nome="nuvem" tam="g" />
       <p>Esta pasta está vazia.</p>
-      {#if escrita}<p class="pequeno">Arraste arquivos para cá ou use “Enviar arquivos”.</p>{/if}
+      {#if escrita}<p class="pequeno">Arraste arquivos para cá ou use “Enviar”.</p>{/if}
     </div>
   {:else}
     <ListaItens {itens} bind:sel {abrir} {menu} arrastavel={escrita}

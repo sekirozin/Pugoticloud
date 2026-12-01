@@ -1,8 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { app, navegar, sair } from '../estado.svelte.ts';
-  import { enviar, deInput, temPendentes } from '../envios.svelte.ts';
-  import { novaPasta, pastaAlvo } from '../acoes.ts';
+  import { temPendentes } from '../envios.svelte.ts';
   import { confirmar } from '../avisos.svelte.ts';
   import Icone from '../Icone.svelte';
   import Explorador from './Explorador.svelte';
@@ -19,7 +18,6 @@
 
   let menuAberto = $state(false);
   let texto = $state(app.rota.tela === 'busca' ? app.rota.q : '');
-  let input = $state<HTMLInputElement | null>(null);
 
   // Trocar de tela fecha menu lateral, menu de contexto e prévia.
   $effect(() => { void app.rota; menuAberto = false; ui.menu = null; ui.previa = null; });
@@ -57,12 +55,6 @@
     if (e.defaultPrevented || (e.target as Element).closest('input, textarea, select, [contenteditable]')) return;
     if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); campoBusca?.focus(); }
   }
-  function escolhidos() {
-    const alvo = pastaAlvo();
-    const lista = deInput(input?.files ?? null);
-    if (alvo && lista.length) enviar(alvo, lista);
-    if (input) input.value = '';
-  }
   async function pedirSair() {
     if (temPendentes() && !(await confirmar('Sair agora?', 'Há envios em andamento que serão interrompidos.', 'Sair', true))) return;
     await sair();
@@ -94,9 +86,6 @@
   </header>
 
   <nav class="lateral" class:aberta={menuAberto} aria-label="Navegação">
-    <button class="primario novo" onclick={() => { const a = pastaAlvo(); if (a) novaPasta(a); }}><Icone nome="nova-pasta" /> Nova pasta</button>
-    <button class="novo" onclick={() => input?.click()}><Icone nome="enviar" /> Enviar arquivos</button>
-    <input bind:this={input} class="oculto" type="file" multiple onchange={escolhidos} />
     <a href="/" class:atual={atual('pasta')}><Icone nome="pasta" /> Meus arquivos</a>
     <a href="/compartilhados" class:atual={atual('compartilhados')}><Icone nome="compartilhar" /> Compartilhados comigo</a>
     <a href="/dispositivos" class:atual={atual('dispositivos')}><Icone nome="dispositivo" /> Dispositivos</a>
