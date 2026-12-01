@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { app, navegar, sair } from '../estado.svelte.ts';
+  import { enviar, deInput, temPendentes } from '../envios.svelte.ts';
+  import { novaPasta, pastaAlvo } from '../acoes.ts';
+  import { confirmar } from '../avisos.svelte.ts';
+  import Icone from '../Icone.svelte';
+  import Explorador from './Explorador.svelte';
+  import Compartilhados from './Compartilhados.svelte';
+  import Lixeira from './Lixeira.svelte';
+  import Busca from './Busca.svelte';
+  import Dispositivos from './Dispositivos.svelte';
+  import PainelEnvios from './PainelEnvios.svelte';
+
+  let menuAberto = $state(false);
+  let texto = $state(app.rota.tela === 'busca' ? app.rota.q : '');
+  let input = $state<HTMLInputElement | null>(null);
+
+  $effect(() => { void app.rota; menuAberto = false; });
+  $effect(() => { if (app.rota.tela === 'busca') texto = app.rota.q; });
+
+  function buscar(e: Event) {
+    e.preventDefault();
+    const q = texto.trim();
+    if (q) navegar({ tela: 'busca', q });
+  }
+  function escolhidos() {
+    const alvo = pastaAlvo();
+    const lista = deInput(input?.files ?? null);
+    if (alvo && lista.length) enviar(alvo, lista);
+    if (input) input.value = '';
+  }
+  async function pedirSair() {
+    if (temPendentes() && !(await confirmar('Sair agora?', 'Há envios em andamento que serão interrompidos.', 'Sair', true))) return;
+    await sair();
+  }
+  const antesDeFechar = (e: BeforeUnloadEvent) => { if (temPendentes()) e.preventDefault(); };
+  const atual = (t: string) => app.rota.tela === t;
+</script>
+
+<svelte:window onbeforeunload={antesDeFechar} />
+
+<div class="layout">
+  <header class="topo">
+    <button class="icone menu-movel" title="Menu" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
+    <a class="marca-app" href="/"><img src="/icone.svg" alt="" /><span>Pugoticloud</span></a>
+    <form class="busca" role="search" onsubmit={buscar}>
+      <input type="search" placeholder="Buscar arquivos" aria-label="Buscar arquivos" bind:value={texto} />
+    </form>
+    {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
+    <div class="usuario">
+      <span class="avatar">
+        {#if app.eu?.avatar}<img src={app.eu.avatar} alt="" />{:else}{(app.eu?.nome || app.eu?.login || '?').slice(0, 1).toUpperCase()}{/if}
+      </span>
+      <span class="nome cortar">{app.eu?.nome || app.eu?.login}</span>
+      <button class="icone" title="Sair" onclick={pedirSair}><Icone nome="sair" /></button>
+    </div>
+  </header>
+
+  <nav class="lateral" class:aberta={menuAberto} aria-label="Navegação">
+    <button class="primario novo" onclick={() => { const a = pastaAlvo(); if (a) novaPasta(a); }}><Icone nome="nova-pasta" /> Nova pasta</button>
+    <button class="novo" onclick={() => input?.click()}><Icone nome="enviar" /> Enviar arquivos</button>
+    <input bind:this={input} class="oculto" type="file" multiple onchange={escolhidos} />
+    <a href="/" class:atual={atual('pasta')}><Icone nome="pasta" /> Meus arquivos</a>
+    <a href="/compartilhados" class:atual={atual('compartilhados')}><Icone nome="compartilhar" /> Compartilhados comigo</a>
+    <a href="/dispositivos" class:atual={atual('dispositivos')}><Icone nome="dispositivo" /> Dispositivos</a>
+    <a href="/lixeira" class:atual={atual('lixeira')}><Icone nome="lixeira" /> Lixeira</a>
+  </nav>
+
+  <main class="conteudo">
+    {#if app.rota.tela === 'pasta'}
+      {#key app.rota.id}<Explorador id={app.rota.id ?? app.eu?.raizId ?? ''} />{/key}
+    {:else if app.rota.tela === 'compartilhados'}
+      <Compartilhados />
+    {:else if app.rota.tela === 'lixeira'}
+      <Lixeira />
+    {:else if app.rota.tela === 'busca'}
+      {#key app.rota.q}<Busca q={app.rota.q} />{/key}
+    {:else if app.rota.tela === 'dispositivos'}
+      <Dispositivos />
+    {/if}
+  </main>
+</div>
+<PainelEnvios />

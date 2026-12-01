@@ -1,0 +1,47 @@
+<script lang="ts" module>
+  // Ícones de traço (stroke = currentColor), desenhados em grade 24×24.
+  const D = {
+    pasta: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+    'nova-pasta': ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M12 10v6', 'M9 13h6'],
+    arquivo: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5'],
+    imagem: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M4 16l5-5 4 4 2-2 5 5', 'M15.5 8.5h.01'],
+    video: ['M4 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z', 'M16 10l5-3v10l-5-3'],
+    audio: ['M9 18V5l11-2v13', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+    pdf: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5', 'M8 13h8', 'M8 17h5'],
+    texto: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5', 'M8 12h8', 'M8 15h8', 'M8 18h5'],
+    nuvem: ['M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z'],
+    compartilhar: ['M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M8 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M2 20c0-3 2.7-5 6-5s6 2 6 5', 'M14 15.5c.6-.3 1.3-.5 2-.5 3.3 0 6 2 6 5'],
+    lixeira: ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
+    busca: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20 20l-4-4'],
+    dispositivo: ['M4 5h16v11H4z', 'M2 19h20', 'M9 16v3', 'M15 16v3'],
+    mais: ['M12 6h.01', 'M12 12h.01', 'M12 18h.01'],
+    fechar: ['M6 6l12 12', 'M18 6L6 18'],
+    enviar: ['M12 16V4', 'M7 9l5-5 5 5', 'M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'],
+    baixar: ['M12 4v12', 'M7 11l5 5 5-5', 'M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'],
+    renomear: ['M4 20h4L19 9l-4-4L4 16z', 'M13 7l4 4'],
+    mover: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M10 13h6', 'M13 10l3 3-3 3'],
+    restaurar: ['M4 12a8 8 0 1 0 2.3-5.6', 'M4 4v4h4'],
+    info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 11v5', 'M12 8h.01'],
+    menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+    link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+    esq: ['M15 5l-7 7 7 7'],
+    dir: ['M9 5l7 7-7 7'],
+    pausar: ['M8 5v14', 'M16 5v14'],
+    retomar: ['M7 4l13 8-13 8z'],
+    sair: ['M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4', 'M10 16l-4-4 4-4', 'M6 12h11'],
+    cadeado: ['M6 11h12v9H6z', 'M8 11V8a4 4 0 0 1 8 0v3'],
+    copiar: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'],
+    versoes: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
+    ok: ['M5 12l5 5 9-10'],
+    recarregar: ['M20 12a8 8 0 1 1-2.3-5.6', 'M20 4v4h-4'],
+  } satisfies Record<string, string[]>;
+  export type NomeIcone = keyof typeof D;
+</script>
+
+<script lang="ts">
+  let { nome, tam, classe = '' }: { nome: NomeIcone; tam?: 'p' | 'g'; classe?: string } = $props();
+</script>
+
+<svg class="ic {tam ?? ''} {classe}" viewBox="0 0 24 24" aria-hidden="true">
+  {#each D[nome] as d (d)}<path {d} />{/each}
+</svg>

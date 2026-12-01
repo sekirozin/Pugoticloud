@@ -22,12 +22,12 @@ export interface NoDetalhe { no: No; caminho: Caminho[]; permissao: Permissao }
 export interface Pagina { itens: No[]; proximo: string | null }
 export interface Versao { id: string; tamanho: number; criada_em: number; aparelho: string | null; atual: boolean }
 export interface Link { id: string; expira_em: number | null; pode_enviar: number; tem_senha: number; criado_em: number }
-export interface Compartilhamento { id: string; nome: string; login: string; permissao: 'leitura' | 'escrita' }
+export interface Compartilhamento { id: string; nome: string; login: string; permissao: 'leitura' | 'escrita'; criado_em: number }
 export type Compartilhado = No & { donoLogin: string; donoNome: string; permissao: 'leitura' | 'escrita' };
-export interface Dispositivo { id: string; nome: string; [k: string]: unknown }
+export interface Dispositivo { id: string; nome: string; criadoEm: number; expiraEm: number | null; revogadoEm: number | null }
 export interface Mudanca { seq: number; op: string; id: string; no: No | null }
 export interface Bloco { sha256: string; tamanho: number }
-export interface Publico { raiz: No; podeEnviar: boolean; pasta?: No; caminho?: Caminho[]; itens?: No[]; proximo?: string | null }
+export interface Publico { raiz: No; podeEnviar: boolean; pasta?: string; caminho?: Caminho[]; itens?: No[]; proximo?: string | null }
 
 export class ErroApi extends Error {
   constructor(mensagem: string, public status: number) { super(mensagem); }
@@ -71,17 +71,17 @@ export const Api = {
 
   no: (id: string) => api<NoDetalhe>('GET', `/api/nos/${e(id)}`),
   itens: (id: string, cursor?: string | null, limite?: number) => api<Pagina>('GET', `/api/nos/${e(id)}/itens` + q({ cursor, limite })),
-  criarPasta: (paiId: string, nome: string) => api<{ no: No }>('POST', `/api/nos/${e(paiId)}/pastas`, { nome }),
-  renomear: (id: string, nome: string) => api<{ no: No }>('PATCH', `/api/nos/${e(id)}`, { nome }),
+  criarPasta: (paiId: string, nome: string) => api<No>('POST', `/api/nos/${e(paiId)}/pastas`, { nome }),
+  renomear: (id: string, nome: string) => api<No>('PATCH', `/api/nos/${e(id)}`, { nome }),
   mover: (ids: string[], destino: string) => api<{ itens: No[] }>('POST', '/api/mover', { ids, destino }),
   excluir: (ids: string[]) => api<unknown>('POST', '/api/excluir', { ids }),
   lixeira: () => api<{ itens: No[] }>('GET', '/api/lixeira'),
-  restaurar: (ids: string[]) => api<unknown>('POST', '/api/lixeira/restaurar', { ids }),
+  restaurar: (ids: string[]) => api<{ itens: No[] }>('POST', '/api/lixeira/restaurar', { ids }),
   apagar: (ids: string[]) => api<unknown>('POST', '/api/lixeira/apagar', { ids }),
   busca: (texto: string) => api<{ itens: No[] }>('GET', '/api/busca' + q({ q: texto })),
 
   versoes: (id: string) => api<{ versoes: Versao[] }>('GET', `/api/nos/${e(id)}/versoes`),
-  restaurarVersao: (id: string, vid: string) => api<unknown>('POST', `/api/nos/${e(id)}/versoes/${e(vid)}/restaurar`),
+  restaurarVersao: (id: string, vid: string) => api<No>('POST', `/api/nos/${e(id)}/versoes/${e(vid)}/restaurar`),
 
   iniciarEnvio: (c: { paiId: string; nome: string; tamanho: number; blocos: Bloco[]; versaoBase?: string; exclusivo?: boolean }) =>
     api<{ envioId: string; faltam: number[] }>('POST', '/api/envios', c),
@@ -92,7 +92,7 @@ export const Api = {
   compartilhados: () => api<{ itens: Compartilhado[] }>('GET', '/api/compartilhados'),
   compartilhamentos: (id: string) => api<{ compartilhamentos: Compartilhamento[] }>('GET', `/api/nos/${e(id)}/compartilhamentos`),
   compartilhar: (id: string, login: string, permissao: 'leitura' | 'escrita') =>
-    api<unknown>('POST', `/api/nos/${e(id)}/compartilhamentos`, { login, permissao }),
+    api<{ id: string }>('POST', `/api/nos/${e(id)}/compartilhamentos`, { login, permissao }),
   descompartilhar: (cid: string) => api<unknown>('DELETE', `/api/compartilhamentos/${e(cid)}`),
 
   mudancas: (desde: number) => api<{ seq: number; mudancas: Mudanca[] }>('GET', '/api/mudancas' + q({ desde })),
