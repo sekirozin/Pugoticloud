@@ -481,17 +481,18 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
       wildcard: true,
       index: false,
       cacheControl: false,
-      // Só /assets/ tem nome com hash (cache eterno); o resto revalida a cada visita.
-      setHeaders: (res, caminho) =>
-        res.header('cache-control', /[\\/]assets[\\/]/.test(caminho) ? 'public, max-age=31536000, immutable' : 'no-cache'),
+      // Patches também usam nomes fixos em /assets/: a pasta não garante imutabilidade.
+      // O build versiona as URLs pelo conteúdo; revalidar protege referências legadas.
+      setHeaders: (res, caminho) => res.header('cache-control',
+        caminho.endsWith('.html') ? 'no-store' : 'no-cache, must-revalidate'),
     });
-    app.get('/', (_req, rep) => rep.header('cache-control', 'no-cache').sendFile('index.html', { maxAge: 0, immutable: false }));
+    app.get('/', (_req, rep) => rep.header('cache-control', 'no-store').sendFile('index.html', { maxAge: 0, immutable: false }));
     app.setNotFoundHandler((req, rep) => {
       // Asset que não existe é 404 de verdade; só rotas do app caem no index.html.
       if (req.url.startsWith('/api/') || req.url.startsWith('/assets/') || req.method !== 'GET' || /\.[a-z0-9]{1,8}(\?|$)/i.test(req.url)) {
         return rep.status(404).send({ erro: 'nao_encontrado', mensagem: 'Não encontrado' });
       }
-      return rep.header('cache-control', 'no-cache').sendFile('index.html', { maxAge: 0, immutable: false });
+      return rep.header('cache-control', 'no-store').sendFile('index.html', { maxAge: 0, immutable: false });
     });
   }
 

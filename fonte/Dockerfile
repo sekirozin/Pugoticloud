@@ -10,6 +10,8 @@ COPY desktop/package.json desktop/
 RUN npm ci --workspace @pugoticloud/server --omit=dev --include-workspace-root=false && npm cache clean --force
 COPY server/src server/src
 COPY web/dist web/dist
+COPY scripts/versionar-web.mjs scripts/versionar-web.mjs
+RUN node scripts/versionar-web.mjs web/dist
 WORKDIR /app/server
 EXPOSE 3170
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:3170/api/saude || exit 1
