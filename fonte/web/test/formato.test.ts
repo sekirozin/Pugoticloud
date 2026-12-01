@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bytes, tempo, plural, genero, nomeInvalido, data } from '../src/formato.ts';
+import { bytes, tempo, plural, genero, nomeInvalido, data, relativo } from '../src/formato.ts';
 
 test('bytes', () => {
   assert.equal(bytes(0), '0 B');
@@ -39,4 +39,15 @@ test('data de hoje mostra hora', () => {
   const agora = new Date(2026, 11, 1, 15, 0).getTime();
   assert.equal(data(new Date(2026, 11, 1, 9, 7).getTime(), agora), '09:07');
   assert.equal(data(new Date(2024, 0, 2).getTime(), agora), '02/01/2024');
+});
+
+test('relativo segue a versão em produção', () => {
+  const agora = new Date(2026, 11, 1, 15, 0).getTime();
+  const antes = (s: number) => agora - s * 1000;
+  assert.equal(relativo(antes(10), agora), 'agora');
+  assert.equal(relativo(antes(5 * 60), agora), 'há 5 minutos');
+  assert.equal(relativo(antes(16 * 3600), agora), 'há 16 horas');
+  assert.equal(relativo(antes(86400 + 60), agora), 'ontem');
+  assert.equal(relativo(antes(4 * 86400), agora), 'há 4 dias');
+  assert.match(relativo(new Date(2026, 10, 3).getTime(), agora), /^03 de nov\.? de 2026$/);
 });

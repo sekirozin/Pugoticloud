@@ -14,12 +14,18 @@
   let erro = $state<string | null>(null);
   let sel = $state<string[]>([]);
 
+  // Respostas fora de ordem (digitação rápida) são descartadas pelo contador.
+  let pedido = 0;
   $effect(() => {
     void app.versao;
     const termo = q.trim();
+    const n = ++pedido;
     untrack(async () => {
       if (!termo) { itens = []; return; }
-      try { itens = (await Api.busca(termo)).itens; erro = null; } catch (e) { erro = mensagemErro(e); }
+      try {
+        const r = (await Api.busca(termo)).itens;
+        if (n === pedido) { itens = r; erro = null; }
+      } catch (e) { if (n === pedido) erro = mensagemErro(e); }
     });
   });
   $effect(() => { document.title = `Busca: ${q} – Pugoticloud`; });

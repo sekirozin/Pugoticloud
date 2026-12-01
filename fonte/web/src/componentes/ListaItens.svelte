@@ -1,8 +1,8 @@
 <script lang="ts">
   import { type Snippet } from 'svelte';
   import { type No } from '../api.ts';
-  import { bytes, data, genero } from '../formato.ts';
-  import { abrirMenu, menuDoBotao, type ItemMenu } from '../ui.svelte.ts';
+  import { bytes, dataHora, genero, relativo } from '../formato.ts';
+  import { abrirMenu, menuDoBotao, ui, type ItemMenu, type Visao } from '../ui.svelte.ts';
   import Icone from '../Icone.svelte';
 
   const TIPO_IDS = 'application/x-pugoti-ids';
@@ -18,6 +18,7 @@
     arrastavel = false,
     soltarEm,
     soltarArquivos,
+    visao: visaoProp,
   }: {
     itens: No[];
     sel?: string[];
@@ -32,7 +33,10 @@
     soltarEm?: (destino: No, ids: string[]) => void;
     /** soltou arquivos do computador em uma pasta da lista */
     soltarArquivos?: (destino: No, dt: DataTransfer) => void;
+    visao?: Visao;
   } = $props();
+
+  const visao = $derived(visaoProp ?? ui.visao);
 
   type Campo = 'nome' | 'tamanho' | 'data';
   let ordem = $state<{ campo: Campo; desc: boolean }>({ campo: 'nome', desc: false });
@@ -48,7 +52,6 @@
     return [...itens].sort((a, b) => (a.tipo !== b.tipo ? (a.tipo === 'pasta' ? -1 : 1) : (desc ? -f(a, b) : f(a, b))));
   });
   const selSet = $derived(new Set(sel));
-  const todos = $derived(itens.length > 0 && sel.length === itens.length);
 
   // Descarta da seleção o que sumiu da lista (excluído, movido…).
   $effect(() => {
@@ -133,15 +136,17 @@
   }
 </script>
 
-<div class="lista" role="listbox" aria-multiselectable="true" aria-label="Itens">
-  <div class="cab">
-    <input type="checkbox" aria-label="Selecionar tudo" checked={todos} indeterminate={sel.length > 0 && !todos}
-      onchange={() => (sel = todos ? [] : itens.map((i) => i.id))} />
-    <button class="texto" onclick={() => ordenar('nome')}>Nome{seta('nome')}</button>
-    <button class="texto col-tam" onclick={() => ordenar('tamanho')}>Tamanho{seta('tamanho')}</button>
-    <button class="texto col-data" onclick={() => ordenar('data')}>{rotuloData}{seta('data')}</button>
-    <span></span>
-  </div>
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<div class={visao} role="listbox" aria-multiselectable="true" aria-label="Itens" tabindex="-1"
+  onclick={(e) => { if (e.target === e.currentTarget) sel = []; }}>
+  {#if visao === 'lista'}
+    <div class="cab">
+      <button class="texto col-nome" onclick={() => ordenar('nome')}>Nome{seta('nome')}</button>
+      <button class="texto col-data" onclick={() => ordenar('data')}>{rotuloData}{seta('data')}</button>
+      <button class="texto col-tam" onclick={() => ordenar('tamanho')}>Tamanho{seta('tamanho')}</button>
+      <span></span>
+    </div>
+  {/if}
   {#each ordenados as no (no.id)}
     {@const g = genero(no)}
     <div
@@ -161,19 +166,17 @@
       ondragleave={() => { if (alvo === no.id) alvo = null; }}
       ondrop={(e) => soltar(e, no)}
     >
-      <input type="checkbox" aria-label="Selecionar {no.nome}" checked={selSet.has(no.id)}
-        onclick={(e) => e.stopPropagation()} onchange={() => alternar(no)} />
-      <span class="nome">
-        <Icone nome={g} classe={g === 'pasta' ? 'pasta' : ''} />
-        <span class="coluna cresce">
-          <span class="cortar" title={no.nome}>{no.nome}</span>
-          {#if extra}<span class="extra cortar">{@render extra(no)}</span>{/if}
-        </span>
+      <span class="ic-tipo {g}"><Icone nome={g} tam={visao === 'grade' ? 'g' : undefined} /></span>
+      <span class="nome-item" title={no.nome}>
+        <span class="rotulo">{no.nome}</span>
+        {#if extra}<span class="extra cortar">{@render extra(no)}</span>{/if}
       </span>
-      <span class="col-tam">{no.tipo === 'pasta' ? '—' : bytes(no.tamanho)}</span>
-      <span class="col-data">{data(dataDe(no))}</span>
+      {#if visao === 'lista'}
+        <span class="col-data" title={dataHora(dataDe(no))}>{relativo(dataDe(no))}</span>
+        <span class="col-tam">{no.tipo === 'pasta' ? '—' : bytes(no.tamanho)}</span>
+      {/if}
       {#if menu}
-        <button class="icone" title="Ações" aria-label="Ações de {no.nome}"
+        <button class="icone mais" title="Ações" aria-label="Ações de {no.nome}"
           onclick={(e) => { e.stopPropagation(); if (!selSet.has(no.id)) sel = [no.id]; menuDoBotao(e, menu(no)); }}>
           <Icone nome="mais" />
         </button>
@@ -181,4 +184,3 @@
     </div>
   {/each}
 </div>
-

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { app, navegar, sair } from '../estado.svelte.ts';
   import { enviar, deInput, temPendentes } from '../envios.svelte.ts';
   import { novaPasta, pastaAlvo } from '../acoes.ts';
@@ -22,12 +23,39 @@
 
   // Trocar de tela fecha menu lateral, menu de contexto e prévia.
   $effect(() => { void app.rota; menuAberto = false; ui.menu = null; ui.previa = null; });
-  $effect(() => { if (app.rota.tela === 'busca') texto = app.rota.q; });
+  let campoBusca = $state<HTMLInputElement | null>(null);
 
+  // Mantém o campo em dia quando a rota muda por fora (voltar/avançar, links); não mexe enquanto se digita.
+  $effect(() => {
+    const r = app.rota;
+    untrack(() => {
+      if (r.tela !== 'busca') { if (document.activeElement !== campoBusca) texto = ''; }
+      else if (texto.trim() !== r.q) texto = r.q;
+    });
+  });
+
+  // Busca enquanto digita (250 ms), como na versão em produção; vazio volta para Meus arquivos.
+  let espera: ReturnType<typeof setTimeout> | undefined;
+  function digitou() {
+    clearTimeout(espera);
+    espera = setTimeout(irBusca, 250);
+  }
+  function irBusca() {
+    const q = texto.trim();
+    if (q) navegar({ tela: 'busca', q }, app.rota.tela === 'busca');
+    else if (app.rota.tela === 'busca') navegar({ tela: 'pasta', id: null });
+  }
   function buscar(e: Event) {
     e.preventDefault();
-    const q = texto.trim();
-    if (q) navegar({ tela: 'busca', q });
+    clearTimeout(espera);
+    irBusca();
+  }
+  function teclaBusca(e: KeyboardEvent) {
+    if (e.key === 'Escape') { e.preventDefault(); campoBusca?.blur(); }
+  }
+  function atalho(e: KeyboardEvent) {
+    if (e.defaultPrevented || (e.target as Element).closest('input, textarea, select, [contenteditable]')) return;
+    if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); campoBusca?.focus(); }
   }
   function escolhidos() {
     const alvo = pastaAlvo();
@@ -43,14 +71,17 @@
   const atual = (t: string) => app.rota.tela === t;
 </script>
 
-<svelte:window onbeforeunload={antesDeFechar} />
+<svelte:window onbeforeunload={antesDeFechar} onkeydown={atalho} />
 
 <div class="layout">
   <header class="topo">
     <button class="icone menu-movel" title="Menu" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
     <a class="marca-app" href="/"><img src="/icone.svg" alt="" /><span>Pugoticloud</span></a>
     <form class="busca" role="search" onsubmit={buscar}>
-      <input type="search" placeholder="Buscar arquivos" aria-label="Buscar arquivos" bind:value={texto} />
+      <Icone nome="busca" tam="p" />
+      <input bind:this={campoBusca} type="search" placeholder="Buscar arquivos e pastas" aria-label="Buscar"
+        bind:value={texto} oninput={digitou} onkeydown={teclaBusca} />
+      <kbd>/</kbd>
     </form>
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
     <div class="usuario">
@@ -80,7 +111,7 @@
     {:else if app.rota.tela === 'lixeira'}
       <Lixeira />
     {:else if app.rota.tela === 'busca'}
-      {#key app.rota.q}<Busca q={app.rota.q} />{/key}
+      <Busca q={app.rota.q} />
     {:else if app.rota.tela === 'dispositivos'}
       <Dispositivos />
     {/if}

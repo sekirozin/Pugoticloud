@@ -45,19 +45,20 @@ As telas recarregam quando `app.versao` muda. Assim, alterações feitas em outr
 
 ## Comportamentos
 
-- **Lista:** clique seleciona, Ctrl/Shift ampliam a seleção, duplo clique ou Enter abre. Em tela de toque, toque abre e, quando já há seleção, alterna. Atalhos: Delete, F2, Ctrl+A e Esc. A barra da seleção ocupa o lugar dos botões do cabeçalho, então a lista não se desloca entre os dois cliques de um duplo clique.
+- **Visual herdado da versão anterior em produção** (decisão de 01/12): cabeçalho da pasta com Nova pasta, Enviar (destaque), Pasta e alternância lista/grade (salva em `localStorage` `pcl-visao`, a mesma chave de antes). A lista não tem caixas de seleção e mostra as colunas Modificado e Tamanho, com datas relativas (`relativo()` em `formato.ts`: "agora", "há N minutos/horas", "ontem", "há N dias" e, a partir de uma semana, a data) e cores por tipo (pasta em laranja). A busca fica no topo, com lupa e dica `/`: busca enquanto se digita (250 ms), `/` ou Ctrl+K focam o campo e campo vazio volta para Meus arquivos. Tema (claro/escuro pelo sistema) e barra lateral são os da reescrita.
+- **Lista:** clique seleciona, Ctrl/Shift ampliam a seleção, duplo clique ou Enter abre, clique no vazio limpa a seleção. O ⋮ aparece ao passar o mouse (sempre visível em telas de toque). Em tela de toque, toque abre; o toque longo abre o menu do item. Atalhos: Delete, F2, Ctrl+A e Esc. A barra da seleção ocupa o lugar dos botões do cabeçalho, então a lista não se desloca entre os dois cliques de um duplo clique.
 - **Arrastar:** itens podem ir para uma pasta da lista ou para a trilha (mover). Arquivos e pastas do computador podem ir para a tela ou para uma pasta da lista (enviar).
 - **Detalhes:** abas Detalhes, Versões (arquivos), Links e Pessoas (só o dono). Um link criado mostra o endereço completo uma única vez.
 - **Página pública:** 401 pede senha ("Senha incorreta" quando a senha falha), 429 pede para aguardar um minuto, 403/404/410 indicam link inválido, expirado ou revogado.
 
 ## Verificação feita em 01/12/2026
 
-`check` com 0 erros e 0 avisos, `build` ok, 12 testes do web e 13 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
+`check` com 0 erros e 0 avisos, `build` ok, 13 testes do web e 13 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
 
 - criar pastas, enviar 3 arquivos (um de 8,6 MB) e reenviar gerando versão;
 - prévia de texto e imagem com navegação por setas;
 - menu de contexto, renomear, mover pelo diálogo e arrastando, excluir e restaurar;
-- busca;
+- busca (ao digitar e com o atalho `/`), datas relativas e alternância lista/grade persistente;
 - link público com senha (errada, depois certa, com prévia via blob);
 - compartilhamento com outro usuário;
 - dispositivos e layout de celular (390 px, sem rolagem horizontal).

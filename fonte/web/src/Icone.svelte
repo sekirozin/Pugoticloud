@@ -32,6 +32,8 @@
     cadeado: ['M6 11h12v9H6z', 'M8 11V8a4 4 0 0 1 8 0v3'],
     copiar: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'],
     versoes: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
+    grade: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'],
+    lista: ['M8 6h12', 'M8 12h12', 'M8 18h12', 'M4 6h.01', 'M4 12h.01', 'M4 18h.01'],
     ok: ['M5 12l5 5 9-10'],
     recarregar: ['M20 12a8 8 0 1 1-2.3-5.6', 'M20 4v4h-4'],
   } satisfies Record<string, string[]>;

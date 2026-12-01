@@ -13,7 +13,14 @@ export interface ItemMenu {
   sep?: boolean;
 }
 
+export type Visao = 'lista' | 'grade';
+function visaoSalva(): Visao {
+  try { return localStorage.getItem('pcl-visao') === 'grade' ? 'grade' : 'lista'; } catch { return 'lista'; }
+}
+
 export const ui = $state({
+  /** lista ou grade; mesma chave da versão anterior em produção */
+  visao: visaoSalva(),
   /** prévia em tela cheia; url monta o endereço do conteúdo (privado ou de link público).
    *  blob, quando existe, busca o conteúdo por fetch (links com senha mandam cabeçalho). */
   previa: null as { itens: No[]; i: number; url: (n: No, inline: boolean) => string; blob?: (n: No) => Promise<Blob> } | null,
@@ -32,4 +39,9 @@ export function abrirMenu(e: MouseEvent | { x: number; y: number }, itens: ItemM
 export function menuDoBotao(e: MouseEvent, itens: ItemMenu[]) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   ui.menu = { x: r.right, y: r.bottom + 4, itens };
+}
+
+export function alternarVisao() {
+  ui.visao = ui.visao === 'lista' ? 'grade' : 'lista';
+  try { localStorage.setItem('pcl-visao', ui.visao); } catch { /* modo privado */ }
 }

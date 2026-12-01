@@ -32,6 +32,20 @@ export function data(ms: number, agora = Date.now()): string {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
+const relTempo = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' });
+const dataLonga = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
+
+/** Data relativa como na versão em produção: "agora", "há 5 minutos", "há 16 horas", "ontem", "há 4 dias";
+ *  a partir de uma semana, a data ("24 de nov. de 2026"). */
+export function relativo(ms: number, agora = Date.now()): string {
+  const s = (agora - ms) / 1000;
+  if (s < 60) return 'agora';
+  if (s < 3600) return relTempo.format(-Math.floor(s / 60), 'minute');
+  if (s < 86400) return relTempo.format(-Math.floor(s / 3600), 'hour');
+  if (s < 604800) return relTempo.format(-Math.floor(s / 86400), 'day');
+  return dataLonga.format(ms);
+}
+
 /** Data e hora completas (para detalhes e versões). */
 export function dataHora(ms: number): string {
   const d = new Date(ms);

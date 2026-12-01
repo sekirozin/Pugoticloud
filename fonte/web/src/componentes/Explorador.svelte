@@ -5,9 +5,9 @@
   import { urlRota } from '../rotas.ts';
   import { avisarErro, mensagemErro } from '../avisos.svelte.ts';
   import { enviar, deArrastar, deInput } from '../envios.svelte.ts';
-  import { abrirDetalhes, abrirPrevia, baixar, excluir, menuItem, moverPara, novaPasta, renomear } from '../acoes.ts';
+  import { abrirPrevia, baixar, excluir, menuItem, moverPara, novaPasta, renomear } from '../acoes.ts';
   import { plural } from '../formato.ts';
-  import { ui } from '../ui.svelte.ts';
+  import { alternarVisao, ui } from '../ui.svelte.ts';
   import { avisos } from '../avisos.svelte.ts';
   import ListaItens from './ListaItens.svelte';
   import Icone from '../Icone.svelte';
@@ -26,6 +26,7 @@
   let arrastando = $state(0);
   let alvoTrilha = $state<string | null>(null);
   let inputPasta = $state<HTMLInputElement | null>(null);
+  let inputArquivos = $state<HTMLInputElement | null>(null);
 
   const escrita = $derived(det !== null && det.permissao !== 'leitura');
   const dono = $derived(det?.permissao === 'dono');
@@ -118,6 +119,11 @@
     void moverPara(JSON.parse(ids) as string[], cid);
   }
 
+  function escolheuArquivos() {
+    const lista = deInput(inputArquivos?.files ?? null);
+    if (lista.length) enviar(id, lista);
+    if (inputArquivos) inputArquivos.value = '';
+  }
   function escolheuPasta() {
     const lista = deInput(inputPasta?.files ?? null);
     if (lista.length) enviar(id, lista);
@@ -172,13 +178,16 @@
       <div class="acoes">
         {#if escrita}
           <button onclick={() => novaPasta(id)}><Icone nome="nova-pasta" tam="p" /> Nova pasta</button>
-          <button class="so-desktop" onclick={() => inputPasta?.click()} title="Enviar uma pasta inteira"><Icone nome="enviar" tam="p" /> Enviar pasta</button>
+          <button class="primario" onclick={() => inputArquivos?.click()}><Icone nome="enviar" tam="p" /> Enviar</button>
+          <button class="so-desktop" onclick={() => inputPasta?.click()} title="Enviar uma pasta inteira">Pasta</button>
         {/if}
-        <button class="icone" title="Recarregar" onclick={() => carregar()}><Icone nome="recarregar" /></button>
-        <button class="icone" title="Detalhes da pasta" onclick={() => det && abrirDetalhes(det.no, 'info', dono)}><Icone nome="info" /></button>
+        <button class="icone" title={ui.visao === 'lista' ? 'Ver em grade' : 'Ver em lista'} onclick={alternarVisao}>
+          <Icone nome={ui.visao === 'lista' ? 'grade' : 'lista'} />
+        </button>
       </div>
     {/if}
   </div>
+  <input bind:this={inputArquivos} class="oculto" type="file" multiple onchange={escolheuArquivos} />
   <input bind:this={inputPasta} class="oculto" type="file" webkitdirectory multiple onchange={escolheuPasta} />
 
   {#if carregando && !det}
