@@ -1,6 +1,8 @@
 // Importa uma pasta do disco para a nuvem de um usuário (ex.: dados antigos do Nextcloud).
 // Só lê a origem. Pode rodar de novo: pastas existentes são reaproveitadas e arquivos com o mesmo tamanho são pulados.
-// Uso: node src/importar.ts <pasta-origem> <login>
+// Roda ao lado do servidor no mesmo SQLite: quando o banco está ocupado ("database is locked"), espera e tenta de novo,
+// em vez de desistir (antes, uma pasta que falhava levava junto tudo o que havia dentro dela).
+// Uso: node src/importar.ts <pasta-origem> <login> [Pasta1,Pasta2,...]   (a lista limita às pastas de topo indicadas)
 import { open, readdir } from 'node:fs/promises';
 import { statfsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +12,23 @@ import { sha256Hex } from './crypto.ts';
 class ParadaDisco extends Error {}
 /** Pasta cujo disco é vigiado; a importação para se o espaço livre ficar baixo. */
 export let vigiarDisco = '';
+
+/** Erro de concorrência do SQLite: vale esperar e repetir. */
+export const ocupado = (e: unknown) => /database is locked|SQLITE_BUSY/i.test(String((e as Error)?.message ?? e));
+
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Repete `f` enquanto o banco estiver ocupado, com espera crescente (0,25 s até 15 s; ~2 min no total). */
+export async function comRetentativa<T>(f: () => T | Promise<T>, tentativas = 14, esperaInicial = 250): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await f();
+    } catch (e) {
+      if (!ocupado(e) || n >= tentativas) throw e;
+      await dormir(Math.min(esperaInicial * 2 ** (n - 1), 15_000));
+    }
+  }
+}
 
 export interface Resumo {
   pastas: number;
@@ -86,9 +105,12 @@ export async function importarPasta(
   destinoId: string,
   log: (msg: string) => void = () => {},
   resumo: Resumo = { pastas: 0, arquivos: 0, pulados: 0, bytes: 0, erros: [] },
+  somente?: Set<string>,
 ): Promise<Resumo> {
-  const existentes = filhos(nuvem, uid, destinoId);
-  const entradas = (await readdir(origem, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+  const existentes = await comRetentativa(() => filhos(nuvem, uid, destinoId));
+  const entradas = (await readdir(origem, { withFileTypes: true }))
+    .filter((e) => !somente || somente.has(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
   for (const e of entradas) {
     const caminho = join(origem, e.name);
     try {
@@ -99,7 +121,7 @@ export async function importarPasta(
         let pasta = atual;
         if (pasta && pasta.tipo !== 'pasta') throw new Error('já existe um arquivo com este nome');
         if (!pasta) {
-          pasta = nuvem.criarPasta(uid, destinoId, nome);
+          pasta = await comRetentativa(() => nuvem.criarPasta(uid, destinoId, nome));
           existentes.set(chave, pasta);
           resumo.pastas++;
         }
@@ -117,7 +139,7 @@ export async function importarPasta(
           const s = statfsSync(vigiarDisco);
           if (s.bavail * s.bsize - size < 30e9) throw new ParadaDisco('menos de 30 GB livres no disco; importação parada');
         }
-        resumo.bytes += await enviarArquivo(nuvem, uid, destinoId, nome, caminho);
+        resumo.bytes += await comRetentativa(() => enviarArquivo(nuvem, uid, destinoId, nome, caminho));
         resumo.arquivos++;
         if (resumo.arquivos % 200 === 0) log(`${resumo.arquivos} arquivos, ${(resumo.bytes / 1e9).toFixed(2)} GB`);
       }
@@ -132,7 +154,8 @@ export async function importarPasta(
 }
 
 if (process.argv[1]?.endsWith('importar.ts')) {
-  const [origem, login] = process.argv.slice(2);
+  const [origem, login, lista] = process.argv.slice(2);
+  const somente = lista ? new Set(lista.split(',').map((x) => x.trim()).filter(Boolean)) : undefined;
   if (!origem || !login) {
     console.error('Uso: node src/importar.ts <pasta-origem> <login>');
     process.exit(2);
@@ -150,7 +173,8 @@ if (process.argv[1]?.endsWith('importar.ts')) {
     process.exit(3);
   }
   vigiarDisco = config.dados;
-  const r = await importarPasta(nuvem, u.id, origem, nuvem.raiz(u.id).id, (m) => console.log(m));
+  if (somente) console.log(`Somente: ${[...somente].join(', ')}`);
+  const r = await importarPasta(nuvem, u.id, origem, nuvem.raiz(u.id).id, (m) => console.log(m), undefined, somente);
   db.close();
   console.log(`IMPORT_FIM pastas=${r.pastas} arquivos=${r.arquivos} pulados=${r.pulados} gb=${(r.bytes / 1e9).toFixed(2)} erros=${r.erros.length}`);
   process.exit(r.erros.length ? 1 : 0);
