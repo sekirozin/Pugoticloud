@@ -96,6 +96,11 @@ server {
 server {
   listen 80;
   server_name cloud.pugotilab.com pugoticloud.pugotilab.com;
+
+  # O Auth aceita retorno apenas por HTTPS. O túnel informa o protocolo original.
+  if ($http_x_forwarded_proto = http) {
+    return 308 https://$host$request_uri;
+  }
   client_max_body_size 16m;          # blocos de até 8 MiB + lista de blocos no início do envio
 
   location / {
