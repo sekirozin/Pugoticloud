@@ -181,6 +181,8 @@ const MIGRACOES: string[] = [
   CREATE INDEX compartilhamentos_dest ON compartilhamentos(destinatario_id) WHERE revogado_em IS NULL;
   CREATE INDEX compartilhamentos_no ON compartilhamentos(no_id);
   `,
+  // 6: resultado imutável para retomada do cliente desktop.
+  `ALTER TABLE envios ADD COLUMN resultado TEXT;`,
 ];
 
 export function abrirDb(caminho: string): Db {

@@ -1,0 +1,263 @@
+//! Reconciliação conservadora com base persistente e cópias recuperáveis.
+use crate::servidor::Servidor;
+use reqwest::Method;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{collections::{BTreeMap, BTreeSet}, fs::{self, File}, io::{Read, Write, Seek, SeekFrom}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
+use unicode_normalization::UnicodeNormalization;
+
+const BLOCO: usize = 4 * 1024 * 1024;
+type R<T> = Result<T, String>;
+fn err(e: impl std::fmt::Display) -> String { e.to_string() }
+fn agora() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() }
+fn hash(b: &[u8]) -> String { format!("{:x}", Sha256::digest(b)) }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all="camelCase")]
+pub struct No { pub id: String, pub pai_id: Option<String>, pub nome: String, pub tipo: String, pub tamanho: u64, pub versao_id: Option<String> }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Bloco { pub sha256: String, pub tamanho: usize }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Conteudo { pub blocos: Vec<Bloco>, pub tamanho: u64 }
+impl Conteudo { fn assinatura(&self) -> String { hash(self.blocos.iter().map(|b| format!("{}:{};", b.sha256,b.tamanho)).collect::<String>().as_bytes()) } }
+#[derive(Clone, Serialize, Deserialize)]
+struct Base { remoto: No, assinatura: String }
+#[derive(Clone, Serialize, Deserialize)]
+struct Pendente { envio: String, assinatura: String, concluir: bool }
+#[derive(Clone)]
+struct Local { pasta: bool, conteudo: Option<Conteudo> }
+#[derive(Clone, Serialize, Default)]
+#[serde(rename_all="camelCase")]
+pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<String>, pub erro: Option<String> }
+pub type Painel = Arc<Mutex<Status>>;
+fn evento(p: &Painel, texto: String) { if let Ok(mut s)=p.lock() { s.atividade.insert(0,texto); s.atividade.truncate(100); } }
+fn progresso(p: &Painel, fase: &str, item: &str, bytes: u64, total: u64) { if let Ok(mut s)=p.lock() { s.fase=fase.into();s.item=item.into();s.bytes=bytes;s.total=total; } }
+fn continuar(pausa: &AtomicBool) -> R<()> { if pausa.load(Ordering::Relaxed) { Err("Sincronização pausada".into()) } else { Ok(()) } }
+
+pub fn nome_valido(nome: &str) -> bool {
+    let stem=nome.split('.').next().unwrap_or("").to_uppercase();
+    !nome.is_empty() && nome != "." && nome != ".." && !nome.ends_with([' ','.']) && nome.len()<=240 &&
+    !nome.chars().any(|c| c<' ' || "<>:\"/\\|?*".contains(c)) &&
+    !["CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"].contains(&stem.as_str()) && nome.nfc().collect::<String>()==nome
+}
+fn interno(n: &str) -> bool { n.starts_with(".pugoticloud-") }
+fn caminho_seguro(raiz: &Path, rel: &str) -> R<PathBuf> {
+    let mut p=raiz.to_path_buf();
+    for n in rel.split('/').filter(|n| !n.is_empty()) {
+        if !nome_valido(n) || interno(n) { return Err(format!("Nome incompatível: {n}")); }
+        p.push(n);
+        if let Ok(m)=fs::symlink_metadata(&p) {
+            if m.file_type().is_symlink() { return Err(format!("Link simbólico ignorado: {rel}")); }
+            #[cfg(windows)] { use std::os::windows::fs::MetadataExt; if m.file_attributes() & 0x400 != 0 { return Err(format!("Junction ignorada: {rel}")); } }
+        }
+    }
+    Ok(p)
+}
+fn ler_conteudo(p: &Path, pausa: &AtomicBool) -> R<Conteudo> {
+    let mut f=File::open(p).map_err(err)?;
+    let antes=f.metadata().map_err(err)?;
+    if !antes.is_file() { return Err("O item não é arquivo regular".into()); }
+    let mut blocos=vec![]; let mut tamanho=0;
+    loop { continuar(pausa)?; let mut b=vec![0;BLOCO];let mut n=0;
+        while n<BLOCO { let l=f.read(&mut b[n..]).map_err(err)?;if l==0 {break} n+=l; }
+        if n==0 {break} b.truncate(n); tamanho+=n as u64;blocos.push(Bloco{sha256:hash(&b),tamanho:n});
+    }
+    let depois=f.metadata().map_err(err)?;
+    if antes.len()!=depois.len() || antes.modified().ok()!=depois.modified().ok() || tamanho!=antes.len() { return Err("Arquivo mudou durante a leitura; nova tentativa no próximo ciclo".into()); }
+    Ok(Conteudo{blocos,tamanho})
+}
+fn confere_manifesto(path: &Path, c: &Conteudo) -> R<bool> {
+    let mut f=File::open(path).map_err(err)?;
+    if f.metadata().map_err(err)?.len()!=c.tamanho{return Ok(false)}
+    for b in &c.blocos {if b.tamanho>8*1024*1024{return Err("Bloco remoto inválido".into())}let mut dados=vec![0;b.tamanho];if f.read_exact(&mut dados).is_err()||hash(&dados)!=b.sha256{return Ok(false)}}Ok(true)
+}
+fn varrer(raiz: &Path, pausa: &AtomicBool, painel: &Painel) -> R<(BTreeMap<String,Local>,BTreeSet<String>)> {
+    let mut itens=BTreeMap::new(); let mut ignorados=BTreeSet::new();let mut fila=vec![String::new()];
+    while let Some(rel)=fila.pop() {
+        continuar(pausa)?;
+        let p=caminho_seguro(raiz,&rel)?;
+        let mut nomes=BTreeSet::new();
+        for e in fs::read_dir(&p).map_err(|e|format!("Não foi possível ler {}: {e}",p.display()))? {
+            let e=e.map_err(err)?;let nome=e.file_name().into_string().map_err(|_|"Nome não Unicode")?;
+            if interno(&nome) {continue}
+            let r=if rel.is_empty(){nome.clone()}else{format!("{rel}/{nome}")};
+            if !nome_valido(&nome) || caminho_seguro(raiz,&r).is_err() {
+                ignorados.insert(r.clone());evento(painel,format!("Ignorado (nome ou link incompatível): {r}"));continue;
+            }
+            if !nomes.insert(nome.to_lowercase()) {return Err(format!("Nomes diferem apenas por maiúsculas em {}",p.display()));}
+            let t=e.file_type().map_err(err)?;
+            if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None});fila.push(r);}
+            else if t.is_file() {progresso(painel,"verificando",&r,0,0);let c=ler_conteudo(&e.path(),pausa)?;itens.insert(r,Local{pasta:false,conteudo:Some(c)});}
+            else {ignorados.insert(r.clone());evento(painel,format!("Item especial ignorado: {r}"));}
+        }
+    }
+    Ok((itens,ignorados))
+}
+
+pub struct Motor { db: Connection, raiz: PathBuf, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
+impl Motor {
+    pub fn abrir(db_path: &Path, raiz: &Path, servidor: Servidor, token: String, raiz_id: String, selecionadas: Vec<String>, painel: Painel, pausa: Arc<AtomicBool>) -> R<Self> {
+        if !raiz.is_dir() || fs::symlink_metadata(raiz).map_err(err)?.file_type().is_symlink() {return Err("Pasta local ausente ou inválida; sincronização suspensa".into());}
+        let db=Connection::open(db_path).map_err(err)?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS base(path TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS pendente(path TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS downloads(path TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS meta(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);").map_err(err)?;
+        let marker=raiz.join(".pugoticloud-raiz");
+        let id:Option<String>=db.query_row("SELECT valor FROM meta WHERE chave='raiz'",[],|r|r.get(0)).optional().map_err(err)?;
+        match id {Some(id)=>{if fs::read_to_string(&marker).ok().as_deref()!=Some(&id){return Err("Pasta local trocada ou disco desconectado. Nenhuma exclusão foi propagada".into());}},None=>{
+            let id=if marker.is_file(){fs::read_to_string(&marker).map_err(err)?}else{let id=uuid::Uuid::new_v4().to_string();let mut f=File::options().write(true).create_new(true).open(&marker).map_err(err)?;f.write_all(id.as_bytes()).map_err(err)?;f.sync_all().map_err(err)?;id};
+            db.execute("INSERT INTO meta VALUES('raiz',?)",[id]).map_err(err)?;
+        }}
+        Ok(Self{db,raiz:raiz.to_path_buf(),servidor,token,raiz_id,selecionadas,painel,pausa})
+    }
+    fn base(&self) -> R<BTreeMap<String,Base>> {
+        let mut stmt=self.db.prepare("SELECT path,dados FROM base").map_err(err)?;
+        let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(err)?;
+        let mut out=BTreeMap::new();for row in rows {let (p,s)=row.map_err(err)?;out.insert(p,serde_json::from_str(&s).map_err(err)?);}Ok(out)
+    }
+    fn gravar(&self,path:&str,n:&No,assinatura:String)->R<()> {self.db.execute("INSERT OR REPLACE INTO base VALUES(?,?)",params![path,serde_json::to_string(&Base{remoto:n.clone(),assinatura}).map_err(err)?]).map_err(err)?;self.db.execute("DELETE FROM pendente WHERE path=?",[path]).map_err(err)?;Ok(())}
+    fn esquecer(&self,path:&str)->R<()> {self.db.execute("DELETE FROM base WHERE path=?",[path]).map_err(err)?;Ok(())}
+    async fn inventario(&self)->R<BTreeMap<String,No>> {
+        let mut nos=BTreeMap::<String,No>::new();let mut apos=String::new();let mut seq=None;let mut paginas=BTreeSet::new();
+        loop {continuar(&self.pausa)?;let url=format!("/api/desktop/inventario?apos={apos}{}",seq.map(|s:u64|format!("&seq={s}")).unwrap_or_default());
+            let r:Value=self.servidor.api(Method::GET,&url,Some(&self.token),None).await?;
+            seq=Some(r["seq"].as_u64().ok_or("Inventário inválido")?);
+            let itens:Vec<No>=serde_json::from_value(r["itens"].clone()).map_err(err)?;
+            for n in itens {uuid::Uuid::parse_str(&n.id).map_err(err)?;nos.insert(n.id.clone(),n);}
+            match r["proximo"].as_str(){Some(p)=>{uuid::Uuid::parse_str(p).map_err(err)?;if !paginas.insert(p.to_string()){return Err("Paginação repetida".into())}apos=p.into();},None=>break}
+        }
+        let mut out=BTreeMap::new();let mut nomes=BTreeSet::new();
+        for n in nos.values() {if n.id==self.raiz_id{continue}let mut partes=vec![];let mut atual=n;let mut vistos=BTreeSet::new();
+            while atual.id!=self.raiz_id {if !vistos.insert(atual.id.clone()) {return Err("Ciclo no inventário".into())}
+                if !nome_valido(&atual.nome) || interno(&atual.nome){return Err(format!("Nome remoto incompatível: {}",atual.nome))}partes.push(atual.nome.clone());
+                atual=nos.get(atual.pai_id.as_ref().ok_or("Inventário sem raiz")?).ok_or("Inventário incompleto")?;
+            }
+            partes.reverse();let path=partes.join("/");if !nomes.insert(path.to_lowercase()){return Err("Colisão de nomes remotos".into())}out.insert(path,n.clone());
+        }
+        Ok(out)
+    }
+    async fn manifesto(&self,n:&No)->R<Conteudo> {
+        let v=n.versao_id.as_ref().ok_or("Arquivo sem versão")?;uuid::Uuid::parse_str(v).map_err(err)?;
+        self.servidor.api(Method::GET,&format!("/api/desktop/nos/{}/manifesto/{v}",n.id),Some(&self.token),None).await
+    }
+    async fn pais(&self,path:&str,remotos:&mut BTreeMap<String,No>)->R<String> {
+        let mut pai=self.raiz_id.clone();let mut prefixo=String::new();let partes:Vec<_>=path.split('/').collect();
+        for nome in &partes[..partes.len()-1] {prefixo=if prefixo.is_empty(){nome.to_string()}else{format!("{prefixo}/{nome}")};
+            if let Some(n)=remotos.get(&prefixo){if n.tipo!="pasta" {return Err("Arquivo ocupa o caminho de uma pasta".into())}pai=n.id.clone();}
+            else {let n:No=self.servidor.api(Method::POST,&format!("/api/nos/{pai}/pastas"),Some(&self.token),Some(json!({"nome":nome}))).await?;pai=n.id.clone();self.gravar(&prefixo,&n,String::new())?;remotos.insert(prefixo.clone(),n);}
+        }Ok(pai)
+    }
+    async fn enviar(&self,path:&str,c:&Conteudo,base:Option<&Base>,remotos:&mut BTreeMap<String,No>)->R<(No,bool)> {
+        let pai=self.pais(path,remotos).await?;let nome=path.rsplit('/').next().unwrap();let assinatura=c.assinatura();
+        let salvo:Option<String>=self.db.query_row("SELECT dados FROM pendente WHERE path=?",[path],|r|r.get(0)).optional().map_err(err)?;
+        let mut p:Option<Pendente>=salvo.map(|s|serde_json::from_str(&s)).transpose().map_err(err)?;
+        if p.as_ref().is_some_and(|p|p.assinatura!=assinatura){p=None;}
+        if p.is_none(){let r:Value=self.servidor.api(Method::POST,"/api/envios",Some(&self.token),Some(json!({"paiId":pai,"nome":nome,"tamanho":c.tamanho,"blocos":c.blocos,"versaoBase":base.and_then(|b|b.remoto.versao_id.clone()),"exclusivo":base.is_none()}))).await?;
+            p=Some(Pendente{envio:r["envioId"].as_str().ok_or("Envio sem ID")?.into(),assinatura:assinatura.clone(),concluir:false});}
+        let mut p=p.unwrap();uuid::Uuid::parse_str(&p.envio).map_err(err)?;
+        self.db.execute("INSERT OR REPLACE INTO pendente VALUES(?,?)",params![path,serde_json::to_string(&p).map_err(err)?]).map_err(err)?;
+        let local=caminho_seguro(&self.raiz,path)?;
+        if !p.concluir {
+            let mut f=File::open(&local).map_err(err)?;let mut bytes=0;
+            for (i,b) in c.blocos.iter().enumerate(){continuar(&self.pausa)?;let mut dados=vec![0;b.tamanho];f.read_exact(&mut dados).map_err(err)?;
+                if hash(&dados)!=b.sha256 {return Err(format!("Arquivo mudou durante o envio: {path}"))}
+                let res=self.servidor.client.put(self.servidor.url.join(&format!("/api/envios/{}/blocos/{i}",p.envio)).map_err(err)?).bearer_auth(&self.token).header("x-pugoti","1").header("content-type","application/octet-stream").body(dados).send().await.map_err(err)?;
+                if !res.status().is_success(){if res.status()==404{self.db.execute("DELETE FROM pendente WHERE path=?",[path]).map_err(err)?;}return Err(format!("HTTP {} ao enviar {path}",res.status()))}
+                bytes+=b.tamanho as u64;progresso(&self.painel,"enviando",path,bytes,c.tamanho);
+            }
+            if ler_conteudo(&local,&self.pausa)?!=*c{return Err("Arquivo alterado antes de concluir".into())}
+            p.concluir=true;self.db.execute("UPDATE pendente SET dados=? WHERE path=?",params![serde_json::to_string(&p).map_err(err)?,path]).map_err(err)?;
+        }
+        continuar(&self.pausa)?;
+        let r:Value=match self.servidor.api(Method::POST,&format!("/api/envios/{}/concluir",p.envio),Some(&self.token),Some(json!({"aparelho":"Desktop"}))).await {Ok(r)=>r,Err(e)=>{if e.contains("HTTP 404"){self.db.execute("DELETE FROM pendente WHERE path=?",[path]).map_err(err)?;}return Err(e)}};
+        let n:No=serde_json::from_value(r["no"].clone()).map_err(err)?;evento(&self.painel,format!("Enviado: {path}"));Ok((n,r["conflito"].as_bool().unwrap_or(false)))
+    }
+    fn guardar_local(&self,path:&str)->R<()> {
+        let src=caminho_seguro(&self.raiz,path)?;
+        let lixo=self.raiz.join(".pugoticloud-lixeira");
+        if fs::symlink_metadata(&lixo).is_ok_and(|m|m.file_type().is_symlink()){return Err("Lixeira local inválida".into())}
+        fs::create_dir_all(&lixo).map_err(err)?;
+        let dest=lixo.join(format!("{}-{}-{}",agora(),uuid::Uuid::new_v4(),src.file_name().unwrap().to_string_lossy()));
+        fs::rename(src,&dest).map_err(err)?;evento(&self.painel,format!("Cópia local preservada na lixeira: {path}"));Ok(())
+    }
+    async fn baixar(&self,path:&str,n:&No,antes:Option<&Conteudo>)->R<()> {
+        self.db.execute("INSERT OR IGNORE INTO downloads VALUES(?)",[path]).map_err(err)?;
+        let c=self.manifesto(n).await?;if c.tamanho!=n.tamanho || c.blocos.iter().map(|b|b.tamanho as u64).sum::<u64>()!=c.tamanho || c.blocos.iter().any(|b|b.tamanho==0||b.tamanho>8*1024*1024){return Err("Manifesto inválido".into())}
+        let dst=caminho_seguro(&self.raiz,path)?;fs::create_dir_all(dst.parent().ok_or("Caminho inválido")?).map_err(err)?;
+        let versao=n.versao_id.as_ref().ok_or("Versão ausente")?;
+        let temp=dst.parent().unwrap().join(format!(".pugoticloud-download-{}-{versao}",n.id));
+        if fs::symlink_metadata(&temp).is_ok_and(|m|m.file_type().is_symlink()){return Err("Arquivo temporário inválido".into())}
+        let mut f=File::options().read(true).write(true).create(true).truncate(false).open(&temp).map_err(err)?;let mut offset=0u64;
+        for b in &c.blocos {continuar(&self.pausa)?;
+            let mut antigo=vec![0;b.tamanho];f.seek(SeekFrom::Start(offset)).map_err(err)?;
+            if f.read_exact(&mut antigo).is_ok()&&hash(&antigo)==b.sha256 {offset+=b.tamanho as u64;continue}
+            let url=self.servidor.url.join(&format!("/api/nos/{}/conteudo?versao={versao}",n.id)).map_err(err)?;
+            let mut r=self.servidor.client.get(url).bearer_auth(&self.token).header("range",format!("bytes={offset}-{}",offset+b.tamanho as u64-1)).send().await.map_err(err)?;
+            if r.status()!=206{return Err(format!("HTTP {} ao baixar {path}",r.status()))}
+            let mut dados=Vec::new();while let Some(chunk)=r.chunk().await.map_err(err)? {if dados.len()+chunk.len()>b.tamanho{return Err("Bloco excedeu tamanho".into())}dados.extend_from_slice(&chunk);}
+            if dados.len()!=b.tamanho||hash(&dados)!=b.sha256{return Err("Download não passou na verificação de integridade".into())}
+            f.seek(SeekFrom::Start(offset)).map_err(err)?;f.write_all(&dados).map_err(err)?;f.sync_data().map_err(err)?;offset+=b.tamanho as u64;progresso(&self.painel,"baixando",path,offset,c.tamanho);
+        }
+        f.set_len(c.tamanho).map_err(err)?;f.sync_all().map_err(err)?;drop(f);continuar(&self.pausa)?;
+        let dst=caminho_seguro(&self.raiz,path)?;
+        if let Some(antes)=antes {if !dst.is_file()||ler_conteudo(&dst,&self.pausa)?!=*antes{return Err("Arquivo local editado durante download; preservado para o próximo ciclo".into())}self.guardar_local(path)?;}
+        // persist_noclobber evita sobrescrever um arquivo criado durante a transferência.
+        let mut staging=tempfile::Builder::new().prefix(".pugoticloud-stage-").tempfile_in(dst.parent().unwrap()).map_err(err)?;
+        let mut source=File::open(&temp).map_err(err)?;std::io::copy(&mut source,&mut staging).map_err(err)?;staging.as_file().sync_all().map_err(err)?;
+        staging.persist_noclobber(&dst).map_err(|_|"O destino mudou durante o download; conteúdo preservado")?;
+        let _=fs::remove_file(temp);self.gravar(path,n,ler_conteudo(&dst,&self.pausa)?.assinatura())?;self.db.execute("DELETE FROM downloads WHERE path=?",[path]).map_err(err)?;evento(&self.painel,format!("Baixado e verificado: {path}"));Ok(())
+    }
+    async fn excluir_remoto(&self,n:&No)->R<()> {let _:Value=self.servidor.api(Method::POST,&format!("/api/desktop/nos/{}/excluir",n.id),Some(&self.token),Some(json!({"paiId":n.pai_id,"nome":n.nome,"versaoId":n.versao_id}))).await?;Ok(())}
+    pub async fn ciclo(&self)->R<()> {
+        continuar(&self.pausa)?;
+        let marker:String=self.db.query_row("SELECT valor FROM meta WHERE chave='raiz'",[],|r|r.get(0)).map_err(err)?;
+        if fs::read_to_string(self.raiz.join(".pugoticloud-raiz")).ok()!=Some(marker){return Err("Pasta local indisponível ou disco trocado; nenhuma exclusão propagada".into())}
+        let descoberta:Value=self.servidor.api(Method::GET,"/api/desktop/config",None,None).await?;
+        if descoberta["sincronizacao"]!=1 {return Err("Este servidor ainda precisa da atualização de sincronização desktop".into())}
+        progresso(&self.painel,"verificando","Inventário",0,0);
+        let mut remotos=self.inventario().await?;
+        let prefixos:Vec<String>=if self.selecionadas.contains(&self.raiz_id){vec![String::new()]}else{self.selecionadas.iter().map(|id|remotos.iter().find(|(_,n)|&n.id==id).map(|(p,_)|p.clone()).ok_or_else(||"Pasta selecionada ausente na nuvem; confira a seleção".to_string())).collect::<R<_>>()?};
+        let escolhido=|p:&str|prefixos.iter().any(|x|x.is_empty()||p==x||p.starts_with(&format!("{x}/")));
+        let (locais,ignorados)=varrer(&self.raiz,&self.pausa,&self.painel)?;let base=self.base()?;
+        let seguro=|p:&str|escolhido(p)&&!ignorados.iter().any(|x|p==x||p.starts_with(&format!("{x}/")));
+        let paths:BTreeSet<String>=remotos.keys().chain(locais.keys()).chain(base.keys()).filter(|p|seguro(p)).cloned().collect();
+        // Arquivos primeiro. Pastas vazias são reconciliadas depois, de baixo para cima.
+        for p in &paths {continuar(&self.pausa)?;let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
+            if local.is_some_and(|l|l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo=="pasta") {
+                if local.is_some_and(|l|!l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo!="pasta"){return Err(format!("Conflito entre arquivo e pasta: {p}"))}continue;
+            }
+            match (local,remoto) {
+                (Some(l),Some(n))=>{let c=l.conteudo.as_ref().unwrap();let remote_c=self.manifesto(&n).await?;
+                    if confere_manifesto(&caminho_seguro(&self.raiz,p)?, &remote_c)? {self.gravar(p,&n,c.assinatura())?;}
+                    else if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.baixar(p,&n,Some(c)).await?;}
+                    else {let (novo,conflito)=self.enviar(p,c,b,&mut remotos).await?;
+                        if conflito {evento(&self.painel,format!("Conflito preservado na nuvem: {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;}
+                        else {self.gravar(p,&novo,c.assinatura())?;}
+                    }
+                },
+                (Some(l),None)=>{let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
+                    else {let (n,conflito)=self.enviar(p,c,None,&mut remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.insert(p.clone(),n);}
+                },
+                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.remove(p);evento(&self.painel,format!("Movido à lixeira remota: {p}"));}else{self.baixar(p,&n,None).await?;}},
+                (None,None)=>{self.esquecer(p)?;},
+            }
+        }
+        // Criar pastas locais novas na nuvem, incluindo pastas vazias.
+        for p in &paths {if locais.get(p).is_some_and(|l|l.pasta)&&!remotos.contains_key(p)&&!base.contains_key(p){let fake=format!("{p}/.placeholder");self.pais(&fake,&mut remotos).await?;}}
+        let mut dirs:Vec<_>=paths.iter().filter(|p|locais.get(*p).is_some_and(|l|l.pasta)||remotos.get(*p).is_some_and(|n|n.tipo=="pasta")||base.get(*p).is_some_and(|b|b.remoto.tipo=="pasta")).cloned().collect();dirs.sort_by_key(|p|std::cmp::Reverse(p.split('/').count()));
+        for p in dirs {continuar(&self.pausa)?;let dst=caminho_seguro(&self.raiz,&p)?;let n=remotos.get(&p);let b=base.get(&p);
+            match (dst.is_dir(),n) {
+                (true,Some(n))=>self.gravar(&p,n,String::new())?,
+                (false,Some(n))=>{if b.is_some() {self.excluir_remoto(n).await?;self.esquecer(&p)?;}else{fs::create_dir_all(&dst).map_err(err)?;self.gravar(&p,n,String::new())?;}},
+                (true,None)=>{if b.is_some() && fs::read_dir(&dst).map_err(err)?.next().is_none(){self.guardar_local(&p)?;self.esquecer(&p)?;}},
+                (false,None)=>self.esquecer(&p)?,
+            }
+        }
+        if let Ok(mut s)=self.painel.lock(){s.fase="sincronizado".into();s.item.clear();s.erro=None;s.ultima=agora();}Ok(())
+    }
+}
+
+#[cfg(test)] mod tests { use super::*;
+    #[test] fn nomes_nao_escapam_ou_colidem_com_windows(){for n in ["..","a/b","a\\b","CON.txt","lpt1","a:","x.","x "]{assert!(!nome_valido(n),"{n}")}assert!(nome_valido("Relatório 2026.pdf"));}
+    #[test] fn raiz_substituida_interrompe_sem_excluir(){let dir=tempfile::tempdir().unwrap();let raiz=dir.path().join("arquivos");fs::create_dir(&raiz).unwrap();let db=dir.path().join("s.db");let abrir=||Motor::abrir(&db,&raiz,Servidor::novo("http://localhost:3170").unwrap(),"fake".into(),"root".into(),vec!["root".into()],Arc::new(Mutex::new(Status::default())),Arc::new(AtomicBool::new(false)));drop(abrir().unwrap());fs::remove_file(raiz.join(".pugoticloud-raiz")).unwrap();assert!(abrir().is_err());}
+}

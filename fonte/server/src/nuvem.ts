@@ -433,7 +433,7 @@ export class Nuvem extends EventEmitter {
 
   async iniciarEnvio(
     usuarioId: string,
-    dados: { paiId: string; nome: string; tamanho: number; blocos: BlocoDeclarado[]; versaoBase?: string | null },
+    dados: { paiId: string; nome: string; tamanho: number; blocos: BlocoDeclarado[]; versaoBase?: string | null; exclusivo?: boolean },
   ): Promise<{ envioId: string; faltam: number[] }> {
     const { nome } = validarNome(dados.nome);
     this.pasta(usuarioId, dados.paiId);
@@ -464,7 +464,7 @@ export class Nuvem extends EventEmitter {
         nome,
         dados.tamanho,
         JSON.stringify(dados.blocos),
-        dados.versaoBase ?? null,
+        dados.exclusivo ? '__novo__' : dados.versaoBase ?? null,
         t,
         t + ENVIO_VALIDADE,
       );
@@ -546,6 +546,8 @@ export class Nuvem extends EventEmitter {
     return transacao(this.db, () => {
       const e = this.envio(usuarioId, envioId, true);
       // Repetição de um "concluir" cuja resposta se perdeu: devolve o mesmo resultado.
+      const salvo = this.q('SELECT resultado FROM envios WHERE id = ?').get(envioId) as { resultado: string | null };
+      if (salvo.resultado) return JSON.parse(salvo.resultado) as { no: No; conflito: boolean };
       if (e.concluido_no) return { no: this.no(usuarioId, e.concluido_no), conflito: e.concluido_conflito === 1 };
       const recebidos = this.q('SELECT ordem, bloco_id FROM envio_blocos WHERE envio_id = ? ORDER BY ordem').all(envioId) as Array<{
         ordem: number;
@@ -595,7 +597,9 @@ export class Nuvem extends EventEmitter {
       this.q('DELETE FROM envio_blocos WHERE envio_id = ?').run(envioId);
       this.tocarPasta(e.pai_id, agora());
       this.registrar(usuarioId, noId, alvo ? 'modificado' : 'criado');
-      return { no: this.no(usuarioId, noId), conflito };
+      const resultado = { no: this.no(usuarioId, noId), conflito };
+      this.q('UPDATE envios SET resultado = ? WHERE id = ?').run(JSON.stringify(resultado), envioId);
+      return resultado;
     });
   }
 
@@ -618,6 +622,37 @@ export class Nuvem extends EventEmitter {
       const ate = Math.min(b.tamanho, fim - b.deslocamento + 1);
       yield claro.subarray(de, ate);
     }
+  }
+
+  /** Inventário paginado: aborta se houve mudança entre páginas. O cliente recomeça. */
+  inventarioDesktop(uid: string, apos = '', seq?: number) {
+    return transacao(this.db, () => {
+      const atual = (this.q('SELECT COALESCE(MAX(seq), 0) AS seq FROM mudancas WHERE dono_id = ?').get(uid) as { seq: number }).seq;
+      if (seq !== undefined && seq !== atual) throw new ErroNuvem(409, 'inventario_mudou', 'A nuvem mudou durante a leitura; tente novamente');
+      const itens = this.q(`SELECT ${CAMPOS_NO} FROM nos WHERE dono_id = ? AND excluido_em IS NULL AND id > ? ORDER BY id LIMIT 500`).all(uid, apos) as unknown as No[];
+      return { seq: atual, itens, proximo: itens.length === 500 ? itens.at(-1)!.id : null };
+    });
+  }
+
+  manifestoDesktop(uid: string, id: string, versao: string) {
+    const n = this.no(uid, id);
+    const v = this.q('SELECT id, tamanho FROM versoes WHERE id = ? AND no_id = ?').get(versao, n.id);
+    if (!v) throw new ErroNuvem(404, 'versao', 'Versão não encontrada');
+    const blocos = this.q(`SELECT b.sha256, b.tamanho FROM versao_blocos vb JOIN blocos b ON b.id = vb.bloco_id WHERE vb.versao_id = ? ORDER BY vb.ordem`).all(versao);
+    return { versaoId: versao, tamanho: v.tamanho, blocos };
+  }
+
+  /** Excluir só o estado previamente visto; pastas apenas vazias, nunca recursivamente. */
+  excluirDesktop(uid: string, id: string, base: { paiId: string; nome: string; versaoId: string | null }) {
+    return transacao(this.db, () => {
+      const n = this.no(uid, id);
+      if (n.pai_id !== base.paiId || n.nome !== base.nome || n.versao_id !== base.versaoId ||
+          (n.tipo === 'pasta' && this.q('SELECT 1 FROM nos WHERE pai_id = ? AND excluido_em IS NULL LIMIT 1').get(id))) {
+        throw new ErroNuvem(409, 'conflito', 'O item mudou na nuvem; exclusão cancelada');
+      }
+      this.excluir(uid, [id]);
+      return { ok: true };
+    });
   }
 
   // ---------- sincronização ----------

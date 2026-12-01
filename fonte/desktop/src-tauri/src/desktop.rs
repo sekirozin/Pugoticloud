@@ -3,8 +3,21 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{io::Write, path::PathBuf, sync::Mutex};
-use tauri::{Manager, State};
+use crate::sync::{Motor, Painel};
+use std::{
+    io::Write,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    time::Duration,
+};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, State, WindowEvent,
+};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Clone)]
@@ -22,6 +35,143 @@ struct Pendente {
 struct Estado {
     conexao: Mutex<Option<Conexao>>,
     pendente: Mutex<Option<Pendente>>,
+    painel: Painel,
+    pausa: Arc<AtomicBool>,
+    gatilho: Mutex<Option<mpsc::Sender<()>>>,
+    bandeja: AtomicBool,
+}
+
+/// Acorda o laço de sincronização, criando a thread na primeira chamada.
+fn iniciar_sync(app: &AppHandle) {
+    let estado = app.state::<Estado>();
+    let Ok(mut gatilho) = estado.gatilho.lock() else { return };
+    if let Some(tx) = gatilho.as_ref() {
+        if tx.send(()).is_ok() {
+            return;
+        }
+    }
+    let (tx, rx) = mpsc::channel();
+    let app2 = app.clone();
+    if std::thread::Builder::new()
+        .name("pugoticloud-sync".into())
+        .spawn(move || laco(app2, rx))
+        .is_ok()
+    {
+        *gatilho = Some(tx);
+    }
+}
+
+fn fase(painel: &Painel, fase: &str, erro: Option<String>) {
+    if let Ok(mut s) = painel.lock() {
+        s.fase = fase.into();
+        s.erro = erro;
+    }
+}
+
+fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
+    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(_) => {
+            fase(&app.state::<Estado>().painel, "erro", Some("Falha ao iniciar a sincronização".into()));
+            return;
+        }
+    };
+    let mut motor: Option<(String, Motor)> = None;
+    loop {
+        let estado = app.state::<Estado>();
+        let conexao = estado.conexao.lock().ok().and_then(|c| c.clone());
+        if estado.pausa.load(Ordering::SeqCst) {
+            fase(&estado.painel, "pausado", None);
+        } else if let Some((c, sel)) = conexao.and_then(|c| {
+            let sel = c.config.selecao.clone()?;
+            Some((c, sel))
+        }) {
+            let chave = format!(
+                "{}|{}|{}|{}|{}",
+                c.config.servidor, c.config.dispositivo_id, sel.pasta_local, sel.pastas.join(","), c.token.len()
+            );
+            if motor.as_ref().map(|(k, _)| k != &chave).unwrap_or(true) {
+                motor = None;
+                let aberto = app
+                    .path()
+                    .app_data_dir()
+                    .map_err(|_| "Pasta de dados indisponível".to_string())
+                    .and_then(|dir| {
+                        std::fs::create_dir_all(&dir).map_err(|_| "Não foi possível criar a pasta de dados".to_string())?;
+                        let id = Sha256::digest(
+                            format!("{}|{}|{}", c.config.servidor, c.config.perfil.id, sel.pasta_local).as_bytes(),
+                        );
+                        Motor::abrir(
+                            &dir.join(format!("sync-{:x}.db", id)),
+                            std::path::Path::new(&sel.pasta_local),
+                            c.servidor.clone(),
+                            c.token.clone(),
+                            c.config.perfil.raiz_id.clone(),
+                            sel.pastas.clone(),
+                            estado.painel.clone(),
+                            estado.pausa.clone(),
+                        )
+                    });
+                match aberto {
+                    Ok(m) => motor = Some((chave, m)),
+                    Err(e) => fase(&estado.painel, "erro", Some(e)),
+                }
+            }
+            if let Some((_, m)) = motor.as_ref() {
+                fase(&estado.painel, "sincronizando", None);
+                if let Err(e) = rt.block_on(m.ciclo()) {
+                    if estado.pausa.load(Ordering::SeqCst) {
+                        fase(&estado.painel, "pausado", None);
+                    } else {
+                        fase(&estado.painel, "erro", Some(e));
+                    }
+                }
+            }
+        } else {
+            motor = None;
+            fase(&estado.painel, "parado", None);
+        }
+        match rx.recv_timeout(Duration::from_secs(60)) {
+            Ok(()) => while rx.try_recv().is_ok() {},
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+fn mostrar(app: &AppHandle) {
+    if let Some(janela) = app.get_webview_window("main") {
+        let _ = janela.unminimize();
+        let _ = janela.show();
+        let _ = janela.set_focus();
+    }
+}
+
+#[tauri::command]
+fn status_sync(estado: State<'_, Estado>) -> Result<Value, String> {
+    let s = estado.painel.lock().map_err(|_| "Estado indisponível")?.clone();
+    let configurado = estado
+        .conexao
+        .lock()
+        .map_err(|_| "Estado indisponível")?
+        .as_ref()
+        .map(|c| c.config.selecao.is_some())
+        .unwrap_or(false);
+    let mut v = serde_json::to_value(s).map_err(|_| "Status inválido")?;
+    v["pausado"] = json!(estado.pausa.load(Ordering::SeqCst));
+    v["configurado"] = json!(configurado);
+    Ok(v)
+}
+
+#[tauri::command]
+fn pausar_sync(pausado: bool, app: AppHandle, estado: State<'_, Estado>) {
+    estado.pausa.store(pausado, Ordering::SeqCst);
+    iniciar_sync(&app);
+}
+
+#[tauri::command]
+fn sincronizar_agora(app: AppHandle) {
+    iniciar_sync(&app);
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -180,6 +330,8 @@ async fn consultar_login(
         config: config.clone(),
     });
     *pendente = None;
+    drop(pendente);
+    iniciar_sync(&app);
     Ok(json!({ "estado": "autorizado", "config": config }))
 }
 
@@ -209,6 +361,7 @@ async fn carregar_conexao(
         token,
         config: config.clone(),
     });
+    iniciar_sync(&app);
     Ok(Some(config))
 }
 
@@ -279,23 +432,57 @@ async fn salvar_selecao(
     gravar(&app, &c.config)?;
     let config = c.config.clone();
     *atual = Some(c);
+    drop(atual);
+    iniciar_sync(&app);
     Ok(config)
 }
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, argumentos, _| {
-            if !argumentos.iter().any(|a| a == "pugoticloud://autorizado") { return; }
-            if let Some(janela) = app.get_webview_window("main") {
-                let _ = janela.unminimize();
-                let _ = janela.show();
-                let _ = janela.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| mostrar(app)))
         .plugin(tauri_plugin_deep_link::init())
         .manage(Estado::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let h = app.handle();
+            let itens = (
+                MenuItem::with_id(h, "mostrar", "Abrir Pugoticloud", true, None::<&str>)?,
+                MenuItem::with_id(h, "pausar", "Pausar/retomar", true, None::<&str>)?,
+                MenuItem::with_id(h, "agora", "Sincronizar agora", true, None::<&str>)?,
+                MenuItem::with_id(h, "sair", "Sair", true, None::<&str>)?,
+            );
+            let menu = Menu::with_items(h, &[&itens.0, &itens.1, &itens.2, &itens.3])?;
+            let mut tray = TrayIconBuilder::with_id("principal")
+                .tooltip("Pugoticloud")
+                .menu(&menu)
+                .on_menu_event(|app, ev| match ev.id().as_ref() {
+                    "mostrar" => mostrar(app),
+                    "pausar" => {
+                        let p = &app.state::<Estado>().pausa;
+                        p.store(!p.load(Ordering::SeqCst), Ordering::SeqCst);
+                        iniciar_sync(app);
+                    }
+                    "agora" => iniciar_sync(app),
+                    "sair" => app.exit(0),
+                    _ => {}
+                });
+            if let Some(icone) = app.default_window_icon() {
+                tray = tray.icon(icone.clone());
+            }
+            if tray.build(app).is_ok() {
+                app.state::<Estado>().bandeja.store(true, Ordering::SeqCst);
+            }
+            Ok(())
+        })
+        .on_window_event(|janela, ev| {
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                if janela.state::<Estado>().bandeja.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = janela.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             descobrir_servidor,
             iniciar_login,
@@ -305,7 +492,10 @@ pub fn run() {
             carregar_conexao,
             listar_pastas,
             pasta_local_padrao,
-            salvar_selecao
+            salvar_selecao,
+            status_sync,
+            pausar_sync,
+            sincronizar_agora
         ])
         .run(tauri::generate_context!())
         .expect("Não foi possível iniciar o Pugoticloud");

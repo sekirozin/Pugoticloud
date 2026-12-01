@@ -195,7 +195,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
 
   // ---------- conexão do desktop ----------
   app.get('/api/desktop/config', async () => ({
-    produto: 'pugoticloud', protocolo: 1, loginPugotilab: pugotilab !== null,
+    produto: 'pugoticloud', protocolo: 1, sincronizacao: 1, loginPugotilab: pugotilab !== null,
   }));
   app.get('/desktop/autorizar/:id', async (_req, rep) =>
     rep.header('cache-control', 'no-store').type('text/html').send(paginaDesktop));
@@ -273,6 +273,17 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
     };
   });
 
+  app.get<{ Querystring: { apos?: string; seq?: string } }>('/api/desktop/inventario', async (req) => {
+    const seq = req.query.seq === undefined ? undefined : Number(req.query.seq);
+    if (seq !== undefined && (!Number.isSafeInteger(seq) || seq < 0)) throw new ErroNuvem(400, 'seq', 'Cursor inválido');
+    const r = nuvem.inventarioDesktop(exigir(req), req.query.apos, seq);
+    return { ...r, itens: r.itens.map(noPublico) };
+  });
+  app.get<{ Params: { id: string; versao: string } }>('/api/desktop/nos/:id/manifesto/:versao', async (req) =>
+    nuvem.manifestoDesktop(exigir(req), req.params.id, req.params.versao));
+  app.post<{ Params: { id: string }; Body: { paiId: string; nome: string; versaoId: string | null } }>('/api/desktop/nos/:id/excluir', async (req) =>
+    nuvem.excluirDesktop(exigir(req), req.params.id, req.body));
+
   // ---------- explorador ----------
 
   app.get<{ Params: { id: string } }>('/api/nos/:id', async (req) => {
@@ -330,7 +341,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
 
   // ---------- envio ----------
 
-  app.post<{ Body: { paiId: string; nome: string; tamanho: number; blocos: Array<{ sha256: string; tamanho: number }>; versaoBase?: string } }>(
+  app.post<{ Body: { paiId: string; nome: string; tamanho: number; blocos: Array<{ sha256: string; tamanho: number }>; versaoBase?: string; exclusivo?: boolean } }>(
     '/api/envios',
     { bodyLimit: 16 * 1024 * 1024 },
     async (req) => nuvem.iniciarEnvio(nuvem.acessoEscrita(exigir(req), String(req.body?.paiId)).donoId, req.body),

@@ -37,13 +37,15 @@ pub fn normalizar(endereco: &str) -> Result<Url, String> {
 #[derive(Clone)]
 pub struct Servidor {
     pub url: Url,
-    client: Client,
+    pub(crate) client: Client,
 }
 
 #[derive(Deserialize)]
 pub struct Descoberta {
     pub produto: String,
     pub protocolo: u32,
+    #[serde(default)]
+    pub sincronizacao: u32,
     #[serde(rename = "loginPugotilab")]
     pub login_pugotilab: bool,
 }
@@ -93,7 +95,7 @@ impl Servidor {
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(20))
                 .connect_timeout(Duration::from_secs(10))
-                .user_agent("Pugoticloud-Desktop/0.1.0")
+                .user_agent("Pugoticloud-Desktop/0.4.0")
                 .build()
                 .map_err(|_| "Não foi possível preparar a conexão")?,
         })
@@ -138,19 +140,19 @@ impl Servidor {
         }
         if !status.is_success() {
             if status == 401 {
-                return Err("Sessão expirada ou computador revogado. Conecte novamente".into());
+                return Err("HTTP 401: Sessão expirada ou computador revogado. Conecte novamente".into());
             }
             let mensagem = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| {
                 v.get("mensagem")
                     .and_then(Value::as_str)
                     .map(|s| s.chars().take(240).collect::<String>())
             });
-            return Err(mensagem.unwrap_or_else(|| {
+            return Err(format!("HTTP {}: {}", status.as_u16(), mensagem.unwrap_or_else(|| {
                 format!(
                     "Servidor retornou HTTP {}. Confira se ele tem suporte ao desktop",
                     status.as_u16()
                 )
-            }));
+            })));
         }
         serde_json::from_slice(&bytes)
             .map_err(|_| "O servidor respondeu em um formato incompatível".into())

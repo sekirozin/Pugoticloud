@@ -674,3 +674,19 @@ main.dashboard { max-width: 980px; }
 .app:has(.welcome) p, .app:has(.folders) p, .app:has(.folders) .local span { color: #536577; }
 .app:has(.folders) .local span { font-size: 13px; }
 @media (max-width: 680px) { .app:has(.welcome) .welcome, .app:has(.folders) .folders { padding: 24px; } }
+
+.state-chip.warn { background: #302a19; color: #e8d39a; }
+.state-chip.warn i { background: #e8c463; }
+.state-chip.bad { background: #331d1d; color: #f0b0b0; }
+.state-chip.bad i { background: #ef7b7b; }
+.status-card.bad { border-color: #5a3434; background: #2a1b1b; }
+.status-card.bad .status-icon { background: #f0b0b0; color: #3a1515; }
+.status-body { flex: 1; min-width: 0; }
+.status-body span { overflow-wrap: anywhere; }
+.sync-error { color: #f0b0b0 !important; }
+.progress { height: 6px; margin-top: 9px; background: #23352f; border-radius: 999px; overflow: hidden; }
+.progress i { display: block; height: 100%; background: #7de1b5; transition: width .4s; }
+.sync-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.activity { list-style: none; margin: 0; padding: 0; border: 1px solid #2c3a41; border-radius: 11px; max-height: 60vh; overflow: auto; }
+.activity li { padding: 11px 15px; border-bottom: 1px solid #243038; font-size: 12px; overflow-wrap: anywhere; }
+.activity li:last-child { border-bottom: 0; }

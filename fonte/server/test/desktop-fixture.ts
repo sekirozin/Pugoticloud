@@ -1,0 +1,22 @@
+// Servidor isolado usado pelos testes Rust; nunca importado pela aplicação.
+import { join } from 'node:path';
+import { abrirDb } from '../src/db.ts';
+import { Nuvem } from '../src/nuvem.ts';
+import { Armazem } from '../src/blocos.ts';
+import { carregarChaves, novaChaveMestraHex } from '../src/crypto.ts';
+import { Dispositivos } from '../src/dispositivos.ts';
+import { criarApp } from '../src/app.ts';
+import { lerConfig } from '../src/config.ts';
+const dir = process.argv[2];
+if (!dir) throw new Error('Diretório temporário obrigatório');
+const db=abrirDb(join(dir,'servidor.db'));
+const n=new Nuvem(db,new Armazem(join(dir,'blocos')),carregarChaves({hex:novaChaveMestraHex()}));
+const u=n.garantirUsuario('alice','Alice');
+const dispositivos=new Dispositivos(db);const a=dispositivos.iniciar('Teste');dispositivos.decidir(a.id,u.id,true);const auth=dispositivos.consultar(a.segredo);
+const app=await criarApp(n,lerConfig({PUGOTICLOUD_DADOS:dir,PUGOTICLOUD_MASTER_KEY_FILE:join(dir,'unused'),PUGOTICLOUD_USUARIOS:'alice',PUGOTICLOUD_WEB:join(dir,'no-web'),PUGOTILAB_PROFILE_URL:''}));
+let falhar=false;
+app.post('/__test/falhar',async()=>{falhar=true;return {ok:true};});
+app.get('/__test/versoes',async()=>db.prepare('SELECT COUNT(*) AS total FROM versoes').get());
+app.addHook('onSend',async(req,rep,payload)=>{if(falhar&&req.url.endsWith('/concluir')){falhar=false;rep.code(503);return JSON.stringify({mensagem:'resposta perdida simulada'});}return payload;});
+const url=await app.listen({port:0,host:'127.0.0.1'});
+console.log(JSON.stringify({url,token:auth.token,raizId:n.raiz(u.id).id}));
