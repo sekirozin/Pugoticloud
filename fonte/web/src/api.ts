@@ -74,6 +74,7 @@ export const Api = {
   criarPasta: (paiId: string, nome: string) => api<No>('POST', `/api/nos/${e(paiId)}/pastas`, { nome }),
   renomear: (id: string, nome: string) => api<No>('PATCH', `/api/nos/${e(id)}`, { nome }),
   mover: (ids: string[], destino: string) => api<{ itens: No[] }>('POST', '/api/mover', { ids, destino }),
+  copiar: (ids: string[], destino: string) => api<{ itens: No[] }>('POST', '/api/copiar', { ids, destino }),
   excluir: (ids: string[]) => api<unknown>('POST', '/api/excluir', { ids }),
   lixeira: () => api<{ itens: No[] }>('GET', '/api/lixeira'),
   restaurar: (ids: string[]) => api<{ itens: No[] }>('POST', '/api/lixeira/restaurar', { ids }),

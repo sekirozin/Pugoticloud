@@ -444,3 +444,5 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 .envios svg.gira-cima { transform: rotate(90deg); }
 .envios svg.gira-baixo { transform: rotate(90deg) scaleX(-1); }
 .envios .ok-ic { color: var(--ok); }
+.lateral a.alvo { outline: 2px dashed var(--acento); outline-offset: -2px; background: var(--acento-suave); }
+.item.recortado { opacity: 0.5; }

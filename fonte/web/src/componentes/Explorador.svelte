@@ -5,16 +5,15 @@
   import { urlRota } from '../rotas.ts';
   import { avisarErro, mensagemErro } from '../avisos.svelte.ts';
   import { enviar, deArrastar, deInput } from '../envios.svelte.ts';
-  import { abrirPrevia, baixar, excluir, menuItem, moverPara, novaPasta, renomear } from '../acoes.ts';
+  import { abrirPrevia, baixar, colar, copiar, excluir, menuItem, moverPara, novaPasta, recortar, renomear } from '../acoes.ts';
   import { plural } from '../formato.ts';
-  import { alternarVisao, ui } from '../ui.svelte.ts';
+  import { alternarVisao, ui, TIPO_IDS } from '../ui.svelte.ts';
   import { avisos } from '../avisos.svelte.ts';
   import ListaItens from './ListaItens.svelte';
   import Icone from '../Icone.svelte';
 
   let { id }: { id: string } = $props();
 
-  const TIPO_IDS = 'application/x-pugoti-ids';
 
   let det = $state<NoDetalhe | null>(null);
   let itens = $state<No[]>([]);
@@ -84,7 +83,7 @@
     if (no.tipo === 'pasta') navegar({ tela: 'pasta', id: no.id });
     else abrirPrevia(itens, no);
   }
-  const menu = (no: No) => menuItem(no, itens, { escrita, dono, origem: id });
+  const menu = (no: No) => menuItem(no, itens, { escrita, dono, origem: id, grupo: selecionados });
   const nomeCaminho = (c: { id: string; nome: string }) => (c.id === app.eu?.raizId ? 'Meus arquivos' : c.nome);
 
   function baixarSelecao() {
@@ -142,10 +141,20 @@
     if (e.defaultPrevented || avisos.dialogo || ui.menu || ui.previa || ui.mover || ui.detalhes) return;
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, select, [contenteditable]')) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); sel = itens.map((i) => i.id); }
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (ctrl && k === 'a') { e.preventDefault(); sel = itens.map((i) => i.id); }
+    else if (ctrl && k === 'c' && dono && selecionados.length) { e.preventDefault(); copiar(selecionados, id); }
+    else if (ctrl && k === 'x' && dono && selecionados.length) { e.preventDefault(); recortar(selecionados, id); }
+    else if (ctrl && k === 'v' && escrita && ui.transferencia) { e.preventDefault(); void colar(id); }
     else if (e.key === 'Escape' && sel.length) sel = [];
     else if (e.key === 'Delete' && escrita && selecionados.length) { e.preventDefault(); void excluir(selecionados); }
     else if (e.key === 'F2' && escrita && selecionados.length === 1) { e.preventDefault(); void renomear(selecionados[0]); }
+    else if ((e.altKey && e.key === 'ArrowUp') || (e.key === 'Backspace' && !ctrl && !e.altKey)) {
+      // Sobe para a pasta de cima, como nos exploradores de arquivos.
+      const pai = caminho.length > 1 ? caminho[caminho.length - 2] : null;
+      if (pai) { e.preventDefault(); navegar({ tela: 'pasta', id: pai.id === app.eu?.raizId ? null : pai.id }); }
+    }
   }
 </script>
 
@@ -183,6 +192,9 @@
       </div>
     {:else if det}
       <div class="acoes">
+        {#if escrita && ui.transferencia}
+          <button onclick={() => colar(id)} title="Colar aqui (Ctrl+V)"><Icone nome="colar" tam="p" /> Colar {ui.transferencia.ids.length > 1 ? `(${ui.transferencia.ids.length})` : ''}</button>
+        {/if}
         {#if escrita}
           <button onclick={() => novaPasta(id)}><Icone nome="nova-pasta" tam="p" /> Nova pasta</button>
           <button class="primario" onclick={() => inputArquivos?.click()}><Icone nome="enviar" tam="p" /> Enviar</button>

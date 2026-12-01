@@ -46,6 +46,8 @@ export interface BlocoDeclarado {
   tamanho: number;
 }
 
+/** Máximo de itens (somando o conteúdo das pastas) numa cópia. */
+const LIMITE_COPIA = 10_000;
 const CAMPOS_NO = 'id, dono_id, pai_id, nome, tipo, tamanho, mime, versao_id, criado_em, modificado_em, excluido_em';
 
 /** Normaliza e valida nomes; rejeita o que quebraria clientes de sync no Windows. */
@@ -274,6 +276,51 @@ export class Nuvem extends EventEmitter {
       }
       this.tocarPasta(destinoId, t);
       return movidos;
+    });
+  }
+
+  /**
+   * Copia itens (pastas com tudo o que têm dentro) para o destino numa transação; tudo ou nada.
+   * Arquivos reaproveitam os blocos da versão atual: só a contagem de referências sobe, nada é regravado.
+   * Nome repetido no destino vira "nome (2)", como na restauração da lixeira.
+   */
+  copiar(usuarioId: string, ids: string[], destinoId: string): No[] {
+    return transacao(this.db, () => {
+      this.pasta(usuarioId, destinoId);
+      const t = agora();
+      let total = 0;
+      const filhosDe = this.q(`SELECT ${CAMPOS_NO} FROM nos WHERE pai_id = ? AND excluido_em IS NULL`);
+      const versao = this.q('SELECT tamanho, sha256 FROM versoes WHERE id = ?');
+      const blocosDa = this.q('SELECT bloco_id, deslocamento FROM versao_blocos WHERE versao_id = ? ORDER BY ordem');
+      const inserir = this.q(
+        'INSERT INTO nos (id, dono_id, pai_id, nome, chave_nome, tipo, mime, criado_em, modificado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      const copiarNo = (n: No, paiId: string, nomeBruto: string): string => {
+        if (++total > LIMITE_COPIA) throw new ErroNuvem(413, 'copia_grande', `Copie no máximo ${LIMITE_COPIA} itens por vez`);
+        const id = randomUUID();
+        const { nome, chave } = validarNome(nomeBruto);
+        inserir.run(id, usuarioId, paiId, nome, chave, n.tipo, n.mime, t, t);
+        if (n.tipo === 'arquivo' && n.versao_id) {
+          const v = versao.get(n.versao_id) as { tamanho: number; sha256: string };
+          const bl = blocosDa.all(n.versao_id) as Array<{ bloco_id: string; deslocamento: number }>;
+          this.novaVersao(id, v.tamanho, v.sha256, bl.map((b) => b.bloco_id), bl.map((b) => b.deslocamento), 'cópia');
+        } else if (n.tipo === 'pasta') {
+          for (const f of filhosDe.all(n.id) as unknown as No[]) copiarNo(f, id, f.nome);
+        }
+        this.registrar(usuarioId, id, 'criado');
+        return id;
+      };
+      const copiados: No[] = [];
+      for (const id of ids) {
+        const n = this.no(usuarioId, id);
+        if (n.pai_id === null) throw new ErroNuvem(400, 'raiz', 'A pasta raiz não pode ser copiada');
+        if (n.tipo === 'pasta' && this.ehDescendente(destinoId, id)) {
+          throw new ErroNuvem(400, 'ciclo', `"${n.nome}" não pode ser copiada para dentro dela mesma`);
+        }
+        copiados.push(this.no(usuarioId, copiarNo(n, destinoId, this.nomeLivre(destinoId, n.nome))));
+      }
+      this.tocarPasta(destinoId, t);
+      return copiados;
     });
   }
 

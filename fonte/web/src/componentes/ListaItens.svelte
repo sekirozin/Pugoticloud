@@ -2,10 +2,9 @@
   import { type Snippet } from 'svelte';
   import { type No } from '../api.ts';
   import { bytes, dataHora, genero, relativo } from '../formato.ts';
-  import { abrirMenu, menuDoBotao, ui, type ItemMenu, type Visao } from '../ui.svelte.ts';
+  import { abrirMenu, menuDoBotao, ui, TIPO_IDS, type ItemMenu, type Visao } from '../ui.svelte.ts';
   import Icone from '../Icone.svelte';
 
-  const TIPO_IDS = 'application/x-pugoti-ids';
 
   let {
     itens,
@@ -86,7 +85,7 @@
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter') { e.preventDefault(); abrir(no); }
     else if (e.key === ' ') { e.preventDefault(); alternar(no); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) {
       e.preventDefault();
       const prox = (e.currentTarget as HTMLElement)[e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling'];
       if (prox instanceof HTMLElement && prox.classList.contains('item')) prox.focus();
@@ -153,6 +152,7 @@
       class="item"
       class:sel={selSet.has(no.id)}
       class:alvo={alvo === no.id}
+      class:recortado={ui.transferencia?.modo === 'recortar' && ui.transferencia.ids.includes(no.id)}
       role="option"
       aria-selected={selSet.has(no.id)}
       tabindex="0"

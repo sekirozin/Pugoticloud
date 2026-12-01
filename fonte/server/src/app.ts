@@ -314,6 +314,10 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
     return { itens: nuvem.mover(exigir(req), ids(req.body), String(req.body.destino)).map(noPublico) };
   });
 
+  app.post<{ Body: { ids: string[]; destino: string } }>('/api/copiar', async (req) => {
+    return { itens: nuvem.copiar(exigir(req), ids(req.body), String(req.body.destino)).map(noPublico) };
+  });
+
   app.post('/api/excluir', async (req) => {
     nuvem.excluir(exigir(req), ids(req.body));
     return { ok: true };

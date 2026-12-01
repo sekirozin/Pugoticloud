@@ -72,8 +72,44 @@ export function abrirDetalhes(no: No, aba: Aba = 'info', dono = true) {
   ui.detalhes = { no, aba, dono };
 }
 
-/** Itens comuns do menu de contexto de um item que o usuário pode alterar. */
-export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boolean; origem: string | null }): ItemMenu[] {
+// ---------- copiar, recortar e colar ----------
+
+const qtd = (n: number) => plural(n, 'item', 'itens');
+
+export function copiar(itens: No[], origem: string | null) {
+  if (!itens.length) return;
+  ui.transferencia = { ids: itens.map((i) => i.id), modo: 'copiar', origem };
+  avisar(itens.length === 1 ? `“${itens[0].nome}” copiado. Use Ctrl+V para colar.` : `${qtd(itens.length)} copiados. Use Ctrl+V para colar.`);
+}
+
+export function recortar(itens: No[], origem: string | null) {
+  if (!itens.length) return;
+  ui.transferencia = { ids: itens.map((i) => i.id), modo: 'recortar', origem };
+  avisar(itens.length === 1 ? `“${itens[0].nome}” recortado. Use Ctrl+V para colar.` : `${qtd(itens.length)} recortados. Use Ctrl+V para colar.`);
+}
+
+/** Cola o que está na área de transferência em `destino`. Recortar vira mover (e esvazia a área); copiar pode repetir. */
+export async function colar(destino: string): Promise<boolean> {
+  const t = ui.transferencia;
+  if (!t) return false;
+  if (t.modo === 'recortar') {
+    if (t.origem === destino) { ui.transferencia = null; return false; }
+    const ok = await moverPara(t.ids, destino);
+    if (ok) ui.transferencia = null;
+    return ok;
+  }
+  try {
+    const r = await Api.copiar(t.ids, destino);
+    avisar(r.itens.length === 1 ? `“${r.itens[0].nome}” colado.` : `${qtd(r.itens.length)} colados.`);
+    recarregar();
+    return true;
+  } catch (e) { avisarErro(e); return false; }
+}
+
+/** Itens comuns do menu de contexto de um item que o usuário pode alterar.
+ *  `grupo` são os itens selecionados quando o clique foi num deles (ações em lote). */
+export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boolean; origem: string | null; grupo?: No[] }): ItemMenu[] {
+  const grupo = o.grupo && o.grupo.some((g) => g.id === no.id) ? o.grupo : [no];
   const m: ItemMenu[] = [];
   if (no.tipo === 'pasta') m.push({ rotulo: 'Abrir', icone: 'pasta', acao: () => navegar({ tela: 'pasta', id: no.id }) });
   else {
@@ -84,12 +120,17 @@ export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boole
     m.push({ rotulo: 'Compartilhar', icone: 'compartilhar', acao: () => abrirDetalhes(no, 'compartilhar'), sep: true });
     m.push({ rotulo: 'Link público', icone: 'link', acao: () => abrirDetalhes(no, 'links') });
   }
+  if (o.dono) {
+    m.push({ rotulo: 'Copiar', icone: 'copiar', acao: () => copiar(grupo, o.origem), sep: true });
+    m.push({ rotulo: 'Recortar', icone: 'recortar', acao: () => recortar(grupo, o.origem) });
+    if (no.tipo === 'pasta' && ui.transferencia) m.push({ rotulo: 'Colar dentro', icone: 'colar', acao: () => colar(no.id) });
+  }
   if (o.escrita) {
-    m.push({ rotulo: 'Renomear', icone: 'renomear', acao: () => renomear(no), sep: true });
-    m.push({ rotulo: 'Mover', icone: 'mover', acao: () => (ui.mover = { ids: [no.id], origem: o.origem }) });
+    if (grupo.length === 1) m.push({ rotulo: 'Renomear', icone: 'renomear', acao: () => renomear(no), sep: true });
+    m.push({ rotulo: 'Mover', icone: 'mover', acao: () => (ui.mover = { ids: grupo.map((g) => g.id), origem: o.origem }), sep: grupo.length > 1 });
   }
   if (no.tipo === 'arquivo') m.push({ rotulo: 'Versões', icone: 'versoes', acao: () => abrirDetalhes(no, 'versoes', o.dono) });
   m.push({ rotulo: 'Detalhes', icone: 'info', acao: () => abrirDetalhes(no, 'info', o.dono) });
-  if (o.escrita) m.push({ rotulo: 'Excluir', icone: 'lixeira', acao: () => excluir([no]), perigo: true, sep: true });
+  if (o.escrita) m.push({ rotulo: 'Excluir', icone: 'lixeira', acao: () => excluir(grupo), perigo: true, sep: true });
   return m;
 }

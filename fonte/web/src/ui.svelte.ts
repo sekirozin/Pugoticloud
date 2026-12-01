@@ -13,6 +13,9 @@ export interface ItemMenu {
   sep?: boolean;
 }
 
+/** Tipo do dataTransfer usado ao arrastar itens da própria nuvem (mover). */
+export const TIPO_IDS = 'application/x-pugoti-ids';
+
 export type Visao = 'lista' | 'grade';
 function visaoSalva(): Visao {
   try { return localStorage.getItem('pcl-visao') === 'grade' ? 'grade' : 'lista'; } catch { return 'lista'; }
@@ -27,6 +30,8 @@ export const ui = $state({
   detalhes: null as { no: No; aba: Aba; dono: boolean } | null,
   mover: null as { ids: string[]; origem: string | null } | null,
   menu: null as { x: number; y: number; itens: ItemMenu[] } | null,
+  /** área de transferência interna (Ctrl+C / Ctrl+X → Ctrl+V) */
+  transferencia: null as { ids: string[]; modo: 'copiar' | 'recortar'; origem: string | null } | null,
 });
 
 export function abrirMenu(e: MouseEvent | { x: number; y: number }, itens: ItemMenu[]) {

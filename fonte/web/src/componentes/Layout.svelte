@@ -14,7 +14,8 @@
   import Detalhes from './Detalhes.svelte';
   import DialogoMover from './DialogoMover.svelte';
   import Menu from './Menu.svelte';
-  import { ui } from '../ui.svelte.ts';
+  import { ui, TIPO_IDS } from '../ui.svelte.ts';
+  import { moverPara } from '../acoes.ts';
 
   let menuAberto = $state(false);
   let texto = $state(app.rota.tela === 'busca' ? app.rota.q : '');
@@ -61,6 +62,23 @@
   }
   const antesDeFechar = (e: BeforeUnloadEvent) => { if (temPendentes()) e.preventDefault(); };
   const atual = (t: string) => app.rota.tela === t;
+
+  // Arrastar itens para "Meus arquivos" move para a raiz.
+  let alvoRaiz = $state(false);
+  function sobreRaiz(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes(TIPO_IDS)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    alvoRaiz = true;
+  }
+  function soltouRaiz(e: DragEvent) {
+    alvoRaiz = false;
+    const ids = e.dataTransfer?.getData(TIPO_IDS);
+    const raiz = app.eu?.raizId;
+    if (!ids || !raiz) return;
+    e.preventDefault();
+    void moverPara(JSON.parse(ids) as string[], raiz);
+  }
 </script>
 
 <svelte:window onbeforeunload={antesDeFechar} onkeydown={atalho} />
@@ -86,7 +104,8 @@
   </header>
 
   <nav class="lateral" class:aberta={menuAberto} aria-label="Navegação">
-    <a href="/" class:atual={atual('pasta')}><Icone nome="pasta" /> Meus arquivos</a>
+    <a href="/" class:atual={atual('pasta')} class:alvo={alvoRaiz}
+      ondragover={sobreRaiz} ondragleave={() => (alvoRaiz = false)} ondrop={soltouRaiz}><Icone nome="pasta" /> Meus arquivos</a>
     <a href="/compartilhados" class:atual={atual('compartilhados')}><Icone nome="compartilhar" /> Compartilhados comigo</a>
     <a href="/dispositivos" class:atual={atual('dispositivos')}><Icone nome="dispositivo" /> Dispositivos</a>
     <a href="/lixeira" class:atual={atual('lixeira')}><Icone nome="lixeira" /> Lixeira</a>

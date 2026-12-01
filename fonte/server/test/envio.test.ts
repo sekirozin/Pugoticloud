@@ -111,3 +111,40 @@ test('dedup pede o bloco de novo quando o arquivo físico sumiu', async () => {
     a.fim();
   }
 });
+
+test('copiar duplica a árvore reaproveitando blocos e não entra em si mesma', async () => {
+  const a = ambiente();
+  try {
+    const dado = randomBytes(1000);
+    const pasta = a.nuvem.criarPasta(a.uid, a.raizId, 'Fotos');
+    const sub = a.nuvem.criarPasta(a.uid, pasta.id, 'Sub');
+    const { envioId } = await enviarArquivo(a, 'foto.bin', dado);
+    const arq = a.nuvem.concluirEnvio(a.uid, envioId).no;
+    a.nuvem.mover(a.uid, [arq.id], sub.id);
+    const blocosAntes = arquivosEm(a.armazem.raiz).length;
+
+    const [copia] = a.nuvem.copiar(a.uid, [pasta.id], a.raizId);
+    assert.equal(copia.nome, 'Fotos (2)');
+    const subCopia = a.nuvem.listar(a.uid, copia.id).itens;
+    assert.deepEqual(subCopia.map((n) => n.nome), ['Sub']);
+    const arqCopia = a.nuvem.listar(a.uid, subCopia[0].id).itens[0];
+    assert.equal(arqCopia.nome, 'foto.bin');
+    assert.notEqual(arqCopia.id, arq.id);
+    const partes: Buffer[] = [];
+    for await (const p of a.nuvem.ler(a.uid, arqCopia.id, 0, dado.length - 1)) partes.push(p);
+    assert.deepEqual(Buffer.concat(partes), dado);
+    assert.equal(arquivosEm(a.armazem.raiz).length, blocosAntes, 'nenhum bloco novo no disco');
+
+    // Apagar a original de vez não pode levar os blocos da cópia.
+    a.nuvem.excluir(a.uid, [pasta.id]);
+    a.nuvem.excluirDefinitivo(a.uid, [pasta.id]);
+    const ref = a.nuvem.listar(a.uid, subCopia[0].id).itens[0];
+    const partes2: Buffer[] = [];
+    for await (const p of a.nuvem.ler(a.uid, ref.id, 0, dado.length - 1)) partes2.push(p);
+    assert.deepEqual(Buffer.concat(partes2), dado);
+
+    assert.throws(() => a.nuvem.copiar(a.uid, [copia.id], subCopia[0].id), (e: unknown) => e instanceof ErroNuvem && e.codigo === 'ciclo');
+  } finally {
+    a.fim();
+  }
+});
