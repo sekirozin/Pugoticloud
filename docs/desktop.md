@@ -34,7 +34,7 @@ Tauri exige dependências de WebKitGTK no Linux e usa WebView2 no Windows; os re
 
 ## Base atual e alterações necessárias
 
-Referência local: commit `3de95ab`. O repositório contém o backend e um patch para o bundle web. `fonte/web` ainda não contém os fontes Svelte, `index.html` ou `tsconfig.json`; a igualdade entre cópias do repositório não torna o frontend recompilável. A interface desktop independente permite avançar, mas o fonte web deve ser recuperado para manutenção do produto.
+Referência local: commit `3de95ab`. O repositório contém o backend. O fonte web foi reescrito em Svelte em 01/12/2026 e é recompilável (ver [web.md](web.md)); a interface desktop continua com compilação independente.
 
 | Área | API atual | Preparação necessária |
 | --- | --- | --- |

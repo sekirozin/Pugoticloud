@@ -7,8 +7,11 @@ limpeza manual de cache ou perda de trabalho numa aba já aberta.
 
 - HTML: `Cache-Control: no-store`, inclusive rotas da SPA.
 - Recursos estáticos: `no-cache, must-revalidate`. Estar em `/assets/` não torna um
-  arquivo imutável: patches históricos usam nomes fixos como `index-Envios01.js`.
-- Depois de todos os patches, `node scripts/versionar-web.mjs web/dist` adiciona
+  arquivo imutável: patches históricos usaram nomes fixos como `index-Envios01.js`.
+  Desde 01/12/2026 o `dist` sai de `npm run build` (fonte Svelte em `fonte/web`, ver
+  [web.md](web.md)); o Vite já põe hash nos nomes de `/assets/` e os patches de
+  `web/patches/` não se aplicam mais.
+- Depois do build, `node scripts/versionar-web.mjs web/dist` adiciona
   `?v=<sha256 do conteúdo>` às referências locais de JS, CSS e imagens do HTML.
   O Dockerfile executa essa etapa obrigatoriamente e falha se faltar um recurso.
   Repetir a etapa é idempotente. Não modificar o dist após construir a imagem.

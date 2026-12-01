@@ -147,7 +147,8 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 .topo .marca-app { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1.05rem; color: var(--texto); width: 200px; }
 .topo .marca-app img { width: 28px; height: 28px; }
 .topo form.busca { flex: 1; max-width: 560px; display: flex; align-items: center; gap: 6px; background: var(--painel2); border-radius: 999px; padding: 0 12px; }
-.topo form.busca input { flex: 1; border: 0; background: transparent; padding: 8px 4px; }
+.topo form.busca { min-width: 0; }
+.topo form.busca input { flex: 1; width: 100%; border: 0; background: transparent; padding: 8px 4px; }
 .topo form.busca input:focus-visible { outline: none; }
 .topo .usuario { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .avatar {
@@ -181,12 +182,16 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 .menu-movel { display: none; }
 
 @media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .topo { gap: 8px; padding: 0 10px; }
+  .tela { padding: 12px 12px 96px; }
   .topo .marca-app span { display: none; }
   .topo .marca-app { width: auto; }
   .menu-movel { display: inline-flex; }
   .lateral { position: fixed; z-index: 40; top: 56px; bottom: 0; left: 0; width: 240px; transform: translateX(-100%); transition: transform 0.18s; box-shadow: var(--sombra); }
+  .lateral:not(.aberta) { box-shadow: none; }
   .lateral.aberta { transform: none; }
+  .so-desktop { display: none; }
   .topo .usuario .nome { display: none; }
 }
 
@@ -383,3 +388,22 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 .publico .topo-pub { display: flex; align-items: center; gap: 10px; }
 .publico .topo-pub img { width: 32px; height: 32px; }
 .publico .arquivo-unico { background: var(--painel); border: 1px solid var(--borda); border-radius: 14px; padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+
+/* ---------- complementos da reescrita ---------- */
+.lista .cab button.texto { justify-content: flex-start; padding: 2px 0; color: var(--suave); font-size: 0.82rem; }
+.lista .nome .coluna { gap: 0; }
+.mais-itens { align-self: center; }
+.trilha a.alvo { outline: 2px dashed var(--acento); outline-offset: -2px; }
+.cabecalho { min-height: 48px; }
+.acoes.barra-selecao { padding: 4px 6px 4px 12px; }
+.previa .seta { color: #cfd3df; }
+.previa .seta:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.previa .sem-previa { align-items: center; text-align: center; }
+.previa .palco audio { width: min(520px, 100%); }
+.lado .corpo form { display: flex; flex-direction: column; gap: 10px; }
+.lado .corpo section { display: flex; flex-direction: column; gap: 10px; }
+.link-novo { display: flex; gap: 6px; }
+.link-novo input { flex: 1; }
+.envios svg.gira-cima { transform: rotate(90deg); }
+.envios svg.gira-baixo { transform: rotate(90deg) scaleX(-1); }
+.envios .ok-ic { color: var(--ok); }

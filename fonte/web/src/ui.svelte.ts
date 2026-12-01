@@ -1,0 +1,35 @@
+// Estado das camadas sobrepostas (prévia, painel de detalhes, mover e menu de contexto).
+import { type No } from './api.ts';
+import { type NomeIcone } from './Icone.svelte';
+
+export type Aba = 'info' | 'versoes' | 'links' | 'compartilhar';
+
+export interface ItemMenu {
+  rotulo: string;
+  icone: NomeIcone;
+  acao: () => void;
+  perigo?: boolean;
+  /** linha separadora antes do item */
+  sep?: boolean;
+}
+
+export const ui = $state({
+  /** prévia em tela cheia; url monta o endereço do conteúdo (privado ou de link público).
+   *  blob, quando existe, busca o conteúdo por fetch (links com senha mandam cabeçalho). */
+  previa: null as { itens: No[]; i: number; url: (n: No, inline: boolean) => string; blob?: (n: No) => Promise<Blob> } | null,
+  detalhes: null as { no: No; aba: Aba; dono: boolean } | null,
+  mover: null as { ids: string[]; origem: string | null } | null,
+  menu: null as { x: number; y: number; itens: ItemMenu[] } | null,
+});
+
+export function abrirMenu(e: MouseEvent | { x: number; y: number }, itens: ItemMenu[]) {
+  const x = 'clientX' in e ? e.clientX : e.x;
+  const y = 'clientY' in e ? e.clientY : e.y;
+  ui.menu = { x, y, itens };
+}
+
+/** Abre o menu logo abaixo de um botão (o "⋮" de cada linha). */
+export function menuDoBotao(e: MouseEvent, itens: ItemMenu[]) {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  ui.menu = { x: r.right, y: r.bottom + 4, itens };
+}

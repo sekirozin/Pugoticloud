@@ -1,0 +1,67 @@
+# Interface web (fonte/web)
+
+O front do Pugoticloud é um app Svelte 5 (runes) com Vite e TypeScript estrito. Ele foi reescrito em 01/12/2026: o fonte original nunca esteve no repositório, e até então só existia o bundle publicado, corrigido com os patches de `fonte/web/patches/`. Esses patches agora estão obsoletos (ver abaixo).
+
+## Comandos
+
+Execute em `fonte/web`, depois de `npm install` em `fonte`:
+
+| Comando | O que faz |
+| --- | --- |
+| `npm run check` | `svelte-check`: tipos e acessibilidade, com 0 erros e 0 avisos esperados |
+| `npm run build` | gera `web/dist`, que o servidor serve e o Dockerfile copia |
+| `npm test` | testes puros em Node (rotas, formatação, contas da fila de envios) |
+| `npm run dev` | Vite com proxy de `/api` (incluindo WebSocket) para `127.0.0.1:3170` |
+
+Para testar ponta a ponta sem tocar em produção, suba o servidor com dados descartáveis e login de desenvolvimento:
+
+```sh
+PUGOTICLOUD_DADOS=/tmp/pcl-dados PUGOTICLOUD_LOGIN_DEV=1 PUGOTICLOUD_USUARIOS=sekiro,ana \
+PUGOTICLOUD_PORTA=3179 node --disable-warning=ExperimentalWarning server/src/main.ts
+```
+
+## Organização
+
+| Arquivo | Papel |
+| --- | --- |
+| `src/api.ts` | cliente da API: tipos, `ErroApi` (`message`, `status`), `x-pugoti: 1` em toda chamada |
+| `src/rotas.ts` | rotas por pathname: `/`, `/pasta/:id`, `/compartilhados`, `/lixeira`, `/busca?q=`, `/dispositivos`, `/l/:token[/:pasta]` |
+| `src/estado.svelte.ts` | estado global (`app`), navegação com pushState, sessão e tempo real (WebSocket → `/api/mudancas`; cada lote incrementa `app.versao`) |
+| `src/ui.svelte.ts` | camadas sobrepostas: prévia, painel de detalhes, diálogo de mover, menu de contexto |
+| `src/avisos.svelte.ts` | toasts e diálogos `confirmar`/`perguntar` baseados em promessa |
+| `src/acoes.ts` | ações compartilhadas entre telas (nova pasta, renomear, excluir, mover, baixar, menu do item) |
+| `src/envios.svelte.ts` + `envios-logica.ts` | fila de envios: blocos de 4 MiB com SHA-256, deduplicação, retomada, pausa e cancelamento, árvore de pastas arrastada; as contas puras ficam em `envios-logica.ts` |
+| `src/formato.ts` | tamanhos, datas, plural, tipo do arquivo e validação de nome |
+| `src/componentes/` | telas e peças: `Layout`, `Explorador`, `ListaItens`, `Compartilhados`, `Lixeira`, `Busca`, `Dispositivos`, `Detalhes`, `DialogoMover`, `Previa`, `PainelEnvios`, `Publico`, `Menu`, `Dialogo`, `Avisos`, `Login` |
+
+As telas recarregam quando `app.versao` muda. Assim, alterações feitas em outra aba, no desktop ou por quem tem compartilhamento aparecem sem recarregar a página.
+
+## Regras do código
+
+- **CSP** (`style-src 'self'`, `script-src 'self'`): nada de `style="..."` estático nem `{@html}`. Valores dinâmicos usam `style:prop={...}`. Todo o CSS fica em `src/estilo.css`, sem `<style>` nos componentes.
+- **Senha de link público:** vai sempre no cabeçalho `x-senha-link`, nunca na URL. Com senha, prévia e download usam `fetch` + `Blob`, porque `<img src>` não manda cabeçalho.
+- **Imports:** com extensão `.ts`; tipos com `import { type X }` (`verbatimModuleSyntax`).
+- **Escape:** quem trata a tecla chama `preventDefault()`, e as camadas de baixo ignoram eventos com `defaultPrevented`. O diálogo fica por cima de mover/detalhes/prévia.
+
+## Comportamentos
+
+- **Lista:** clique seleciona, Ctrl/Shift ampliam a seleção, duplo clique ou Enter abre. Em tela de toque, toque abre e, quando já há seleção, alterna. Atalhos: Delete, F2, Ctrl+A e Esc. A barra da seleção ocupa o lugar dos botões do cabeçalho, então a lista não se desloca entre os dois cliques de um duplo clique.
+- **Arrastar:** itens podem ir para uma pasta da lista ou para a trilha (mover). Arquivos e pastas do computador podem ir para a tela ou para uma pasta da lista (enviar).
+- **Detalhes:** abas Detalhes, Versões (arquivos), Links e Pessoas (só o dono). Um link criado mostra o endereço completo uma única vez.
+- **Página pública:** 401 pede senha ("Senha incorreta" quando a senha falha), 429 pede para aguardar um minuto, 403/404/410 indicam link inválido, expirado ou revogado.
+
+## Verificação feita em 01/12/2026
+
+`check` com 0 erros e 0 avisos, `build` ok, 12 testes do web e 13 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
+
+- criar pastas, enviar 3 arquivos (um de 8,6 MB) e reenviar gerando versão;
+- prévia de texto e imagem com navegação por setas;
+- menu de contexto, renomear, mover pelo diálogo e arrastando, excluir e restaurar;
+- busca;
+- link público com senha (errada, depois certa, com prévia via blob);
+- compartilhamento com outro usuário;
+- dispositivos e layout de celular (390 px, sem rolagem horizontal).
+
+## Patches antigos
+
+`fonte/web/patches/` (`envios01.py`, `compartilhar01.sh`, `compartilhar.js`) corrigiam o bundle minificado. O fonte novo já inclui o progresso por lote e a interface de compartilhamento, então os patches **não devem ser aplicados** em um `dist` gerado por `npm run build`. Eles seguem no repositório só como histórico, até a remoção ser aprovada.

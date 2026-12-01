@@ -1,0 +1,208 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { Api, ErroApi, type No, type NoDetalhe } from '../api.ts';
+  import { app, navegar } from '../estado.svelte.ts';
+  import { urlRota } from '../rotas.ts';
+  import { avisarErro, mensagemErro } from '../avisos.svelte.ts';
+  import { enviar, deArrastar, deInput } from '../envios.svelte.ts';
+  import { abrirDetalhes, abrirPrevia, baixar, excluir, menuItem, moverPara, novaPasta, renomear } from '../acoes.ts';
+  import { plural } from '../formato.ts';
+  import { ui } from '../ui.svelte.ts';
+  import { avisos } from '../avisos.svelte.ts';
+  import ListaItens from './ListaItens.svelte';
+  import Icone from '../Icone.svelte';
+
+  let { id }: { id: string } = $props();
+
+  const TIPO_IDS = 'application/x-pugoti-ids';
+
+  let det = $state<NoDetalhe | null>(null);
+  let itens = $state<No[]>([]);
+  let proximo = $state<string | null>(null);
+  let carregando = $state(true);
+  let maisCarregando = $state(false);
+  let erro = $state<string | null>(null);
+  let sel = $state<string[]>([]);
+  let arrastando = $state(0);
+  let alvoTrilha = $state<string | null>(null);
+  let inputPasta = $state<HTMLInputElement | null>(null);
+
+  const escrita = $derived(det !== null && det.permissao !== 'leitura');
+  const dono = $derived(det?.permissao === 'dono');
+  const selecionados = $derived(itens.filter((i) => sel.includes(i.id)));
+  const caminho = $derived(det?.caminho ?? []);
+
+  async function carregar(silencioso = false) {
+    if (!silencioso) carregando = true;
+    try {
+      const limite = Math.min(Math.max(itens.length, 200), 1000);
+      const [d, p] = await Promise.all([Api.no(id), Api.itens(id, null, silencioso ? limite : undefined)]);
+      det = d;
+      itens = p.itens;
+      proximo = p.proximo;
+      erro = null;
+    } catch (e) {
+      if (silencioso && !(e instanceof ErroApi && e.status === 404)) return;
+      erro = e instanceof ErroApi && e.status === 404 ? 'Esta pasta não existe mais ou foi para a lixeira.' : mensagemErro(e);
+    } finally {
+      carregando = false;
+    }
+  }
+
+  async function carregarMais() {
+    if (!proximo || maisCarregando) return;
+    maisCarregando = true;
+    try {
+      const p = await Api.itens(id, proximo);
+      const vistos = new Set(itens.map((i) => i.id));
+      itens = [...itens, ...p.itens.filter((i) => !vistos.has(i.id))];
+      proximo = p.proximo;
+    } catch (e) { avisarErro(e); } finally { maisCarregando = false; }
+  }
+
+  // Primeira carga e recarga silenciosa a cada mudança recebida do servidor.
+  let primeira = true;
+  $effect(() => {
+    void app.versao;
+    untrack(() => { void carregar(!primeira); primeira = false; });
+  });
+
+  $effect(() => {
+    const n = det?.no.id === app.eu?.raizId ? 'Meus arquivos' : det?.no.nome;
+    document.title = n ? `${n} – Pugoticloud` : 'Pugoticloud';
+  });
+
+  function abrir(no: No) {
+    if (no.tipo === 'pasta') navegar({ tela: 'pasta', id: no.id });
+    else abrirPrevia(itens, no);
+  }
+  const menu = (no: No) => menuItem(no, itens, { escrita, dono, origem: id });
+  const nomeCaminho = (c: { id: string; nome: string }) => (c.id === app.eu?.raizId ? 'Meus arquivos' : c.nome);
+
+  function baixarSelecao() {
+    for (const n of selecionados) if (n.tipo === 'arquivo') baixar(n);
+  }
+
+  // ---------- arrastar arquivos do computador ----------
+  const temArquivos = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+  function entrou(e: DragEvent) { if (escrita && temArquivos(e)) { e.preventDefault(); arrastando++; } }
+  function saiu(e: DragEvent) { if (escrita && temArquivos(e)) arrastando = Math.max(0, arrastando - 1); }
+  function sobre(e: DragEvent) {
+    if (!escrita || !temArquivos(e)) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = 'copy';
+  }
+  async function soltou(e: DragEvent) {
+    arrastando = 0;
+    if (!escrita || !temArquivos(e)) return;
+    e.preventDefault();
+    try { enviar(id, await deArrastar(e.dataTransfer!)); } catch (err) { avisarErro(err); }
+  }
+  async function soltarArquivos(destino: No, dt: DataTransfer) {
+    arrastando = 0;
+    try { enviar(destino.id, await deArrastar(dt)); } catch (err) { avisarErro(err); }
+  }
+
+  // Soltar itens arrastados na trilha move para a pasta-mãe correspondente.
+  function sobreTrilha(e: DragEvent, cid: string) {
+    if (!escrita || cid === id || !e.dataTransfer?.types.includes(TIPO_IDS)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    alvoTrilha = cid;
+  }
+  function soltouTrilha(e: DragEvent, cid: string) {
+    alvoTrilha = null;
+    const ids = e.dataTransfer?.getData(TIPO_IDS);
+    if (!ids || cid === id) return;
+    e.preventDefault();
+    void moverPara(JSON.parse(ids) as string[], cid);
+  }
+
+  function escolheuPasta() {
+    const lista = deInput(inputPasta?.files ?? null);
+    if (lista.length) enviar(id, lista);
+    if (inputPasta) inputPasta.value = '';
+  }
+
+  // ---------- atalhos de teclado ----------
+  function tecla(e: KeyboardEvent) {
+    if (e.defaultPrevented || avisos.dialogo || ui.menu || ui.previa || ui.mover || ui.detalhes) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, select, [contenteditable]')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); sel = itens.map((i) => i.id); }
+    else if (e.key === 'Escape' && sel.length) sel = [];
+    else if (e.key === 'Delete' && escrita && selecionados.length) { e.preventDefault(); void excluir(selecionados); }
+    else if (e.key === 'F2' && escrita && selecionados.length === 1) { e.preventDefault(); void renomear(selecionados[0]); }
+  }
+</script>
+
+<svelte:window onkeydown={tecla} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section class="tela" ondragenter={entrou} ondragleave={saiu} ondragover={sobre} ondrop={soltou}>
+  <div class="cabecalho">
+    <nav class="trilha" aria-label="Caminho">
+      {#each caminho as c, i (c.id)}
+        {#if i > 0}<span class="sep" aria-hidden="true">›</span>{/if}
+        {#if i === caminho.length - 1}
+          <span class="ultimo" aria-current="page">{nomeCaminho(c)}</span>
+        {:else}
+          <a href={urlRota({ tela: 'pasta', id: c.id === app.eu?.raizId ? null : c.id })} class:alvo={alvoTrilha === c.id}
+            ondragover={(e) => sobreTrilha(e, c.id)} ondragleave={() => (alvoTrilha = null)} ondrop={(e) => soltouTrilha(e, c.id)}>{nomeCaminho(c)}</a>
+        {/if}
+      {/each}
+      {#if det && det.permissao !== 'dono'}<span class="selo">{det.permissao === 'leitura' ? 'somente leitura' : 'compartilhada'}</span>{/if}
+    </nav>
+    {#if sel.length}
+      <div class="acoes barra-selecao" role="toolbar" aria-label="Ações da seleção">
+        <strong>{plural(sel.length, 'selecionado', 'selecionados')}</strong>
+        {#if selecionados.some((n) => n.tipo === 'arquivo')}
+          <button onclick={baixarSelecao}><Icone nome="baixar" tam="p" /> Baixar</button>
+        {/if}
+        {#if escrita}
+          {#if selecionados.length === 1}
+            <button onclick={() => renomear(selecionados[0])}><Icone nome="renomear" tam="p" /> Renomear</button>
+          {/if}
+          <button onclick={() => (ui.mover = { ids: [...sel], origem: id })}><Icone nome="mover" tam="p" /> Mover</button>
+          <button class="perigo" onclick={() => excluir(selecionados)}><Icone nome="lixeira" tam="p" /> Excluir</button>
+        {/if}
+        <button class="icone" title="Limpar seleção (Esc)" onclick={() => (sel = [])}><Icone nome="fechar" /></button>
+      </div>
+    {:else if det}
+      <div class="acoes">
+        {#if escrita}
+          <button onclick={() => novaPasta(id)}><Icone nome="nova-pasta" tam="p" /> Nova pasta</button>
+          <button class="so-desktop" onclick={() => inputPasta?.click()} title="Enviar uma pasta inteira"><Icone nome="enviar" tam="p" /> Enviar pasta</button>
+        {/if}
+        <button class="icone" title="Recarregar" onclick={() => carregar()}><Icone nome="recarregar" /></button>
+        <button class="icone" title="Detalhes da pasta" onclick={() => det && abrirDetalhes(det.no, 'info', dono)}><Icone nome="info" /></button>
+      </div>
+    {/if}
+  </div>
+  <input bind:this={inputPasta} class="oculto" type="file" webkitdirectory multiple onchange={escolheuPasta} />
+
+  {#if carregando && !det}
+    <div class="carregando">Carregando…</div>
+  {:else if erro}
+    <div class="vazio">
+      <Icone nome="pasta" tam="g" />
+      <p class="erro-texto">{erro}</p>
+      <a class="botao" href="/">Ir para Meus arquivos</a>
+    </div>
+  {:else if !itens.length}
+    <div class="vazio">
+      <Icone nome="nuvem" tam="g" />
+      <p>Esta pasta está vazia.</p>
+      {#if escrita}<p class="pequeno">Arraste arquivos para cá ou use “Enviar arquivos”.</p>{/if}
+    </div>
+  {:else}
+    <ListaItens {itens} bind:sel {abrir} {menu} arrastavel={escrita}
+      soltarEm={escrita ? (d, ids) => moverPara(ids, d.id) : undefined}
+      soltarArquivos={escrita ? soltarArquivos : undefined} />
+    {#if proximo}
+      <button class="mais-itens" disabled={maisCarregando} onclick={carregarMais}>{maisCarregando ? 'Carregando…' : 'Carregar mais'}</button>
+    {/if}
+  {/if}
+
+  {#if arrastando > 0}<div class="soltar">Solte para enviar para esta pasta</div>{/if}
+</section>

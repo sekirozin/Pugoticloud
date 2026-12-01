@@ -1,8 +1,9 @@
 // Ações compartilhadas entre a barra lateral e as telas.
-import { Api, type No } from './api.ts';
-import { app } from './estado.svelte.ts';
-import { avisar, avisarErro, perguntar } from './avisos.svelte.ts';
-import { nomeInvalido } from './formato.ts';
+import { Api, urlConteudo, type No } from './api.ts';
+import { app, navegar } from './estado.svelte.ts';
+import { avisar, avisarErro, confirmar, perguntar } from './avisos.svelte.ts';
+import { nomeInvalido, plural } from './formato.ts';
+import { ui, type Aba, type ItemMenu } from './ui.svelte.ts';
 
 /** Pasta onde "Novo" e "Enviar" agem: a pasta aberta ou a raiz do usuário. */
 export function pastaAlvo(): string | null {
@@ -28,4 +29,73 @@ export function baixarUrl(url: string, nome = '') {
   const a = document.createElement('a');
   a.href = url; a.download = nome; a.rel = 'noopener';
   document.body.append(a); a.click(); a.remove();
+}
+
+export async function renomear(no: No): Promise<boolean> {
+  const nome = await perguntar('Renomear', { valor: no.nome, rotulo: 'Novo nome', validar: nomeInvalido }, 'Renomear');
+  if (nome === null || nome === no.nome) return false;
+  try {
+    await Api.renomear(no.id, nome);
+    recarregar();
+    return true;
+  } catch (e) { avisarErro(e); return false; }
+}
+
+/** Manda itens para a lixeira, com confirmação. */
+export async function excluir(itens: No[]): Promise<boolean> {
+  if (!itens.length) return false;
+  const alvo = itens.length === 1 ? `“${itens[0].nome}”` : plural(itens.length, 'item', 'itens');
+  if (!(await confirmar(`Excluir ${alvo}?`, 'Os itens vão para a lixeira e podem ser restaurados depois.', 'Excluir', true))) return false;
+  try {
+    await Api.excluir(itens.map((i) => i.id));
+    avisar(itens.length === 1 ? 'Item movido para a lixeira.' : `${plural(itens.length, 'item', 'itens')} movidos para a lixeira.`);
+    recarregar();
+    return true;
+  } catch (e) { avisarErro(e); return false; }
+}
+
+export async function moverPara(ids: string[], destino: string): Promise<boolean> {
+  if (!ids.length || ids.includes(destino)) return false;
+  try {
+    await Api.mover(ids, destino);
+    avisar(ids.length === 1 ? 'Item movido.' : `${plural(ids.length, 'item', 'itens')} movidos.`);
+    recarregar();
+    return true;
+  } catch (e) { avisarErro(e); return false; }
+}
+
+export const baixar = (no: No) => baixarUrl(urlConteudo(no.id), no.nome);
+
+/** Abre a prévia dos arquivos de uma lista, começando em `no`. */
+export function abrirPrevia(lista: No[], no: No) {
+  const itens = lista.filter((i) => i.tipo === 'arquivo');
+  const i = itens.findIndex((x) => x.id === no.id);
+  if (i < 0) return;
+  ui.previa = { itens, i, url: (n, inline) => urlConteudo(n.id, { inline }) };
+}
+
+export function abrirDetalhes(no: No, aba: Aba = 'info', dono = true) {
+  ui.detalhes = { no, aba, dono };
+}
+
+/** Itens comuns do menu de contexto de um item que o usuário pode alterar. */
+export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boolean; origem: string | null }): ItemMenu[] {
+  const m: ItemMenu[] = [];
+  if (no.tipo === 'pasta') m.push({ rotulo: 'Abrir', icone: 'pasta', acao: () => navegar({ tela: 'pasta', id: no.id }) });
+  else {
+    m.push({ rotulo: 'Visualizar', icone: 'info', acao: () => abrirPrevia(lista, no) });
+    m.push({ rotulo: 'Baixar', icone: 'baixar', acao: () => baixar(no) });
+  }
+  if (o.dono) {
+    m.push({ rotulo: 'Compartilhar', icone: 'compartilhar', acao: () => abrirDetalhes(no, 'compartilhar'), sep: true });
+    m.push({ rotulo: 'Link público', icone: 'link', acao: () => abrirDetalhes(no, 'links') });
+  }
+  if (o.escrita) {
+    m.push({ rotulo: 'Renomear', icone: 'renomear', acao: () => renomear(no), sep: true });
+    m.push({ rotulo: 'Mover', icone: 'mover', acao: () => (ui.mover = { ids: [no.id], origem: o.origem }) });
+  }
+  if (no.tipo === 'arquivo') m.push({ rotulo: 'Versões', icone: 'versoes', acao: () => abrirDetalhes(no, 'versoes', o.dono) });
+  m.push({ rotulo: 'Detalhes', icone: 'info', acao: () => abrirDetalhes(no, 'info', o.dono) });
+  if (o.escrita) m.push({ rotulo: 'Excluir', icone: 'lixeira', acao: () => excluir([no]), perigo: true, sep: true });
+  return m;
 }

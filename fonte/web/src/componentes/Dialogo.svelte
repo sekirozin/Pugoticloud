@@ -32,7 +32,7 @@
     } else d.resolver(true);
   }
   const cancelar = () => avisos.dialogo?.resolver(avisos.dialogo.campo ? null : false);
-  const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && avisos.dialogo) cancelar(); };
+  const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && avisos.dialogo) { e.preventDefault(); cancelar(); } };
 </script>
 
 <svelte:window onkeydown={tecla} />
@@ -41,7 +41,8 @@
   {@const d = avisos.dialogo}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="fundo-modal" onclick={(e) => { if (e.target === e.currentTarget) cancelar(); }}>
-    <form class="modal" role="dialog" aria-modal="true" aria-label={d.titulo} onsubmit={ok}>
+    <div role="dialog" aria-modal="true" aria-label={d.titulo}>
+    <form class="modal" onsubmit={ok}>
       <h2>{d.titulo}</h2>
       {#if d.texto}<p>{d.texto}</p>{/if}
       {#if d.campo}
@@ -56,5 +57,6 @@
         <button bind:this={botaoOk} type="submit" class={d.perigo ? 'perigo' : 'primario'}>{d.ok}</button>
       </div>
     </form>
+    </div>
   </div>
 {/if}

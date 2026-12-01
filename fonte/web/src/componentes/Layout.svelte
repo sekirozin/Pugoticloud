@@ -10,12 +10,18 @@
   import Busca from './Busca.svelte';
   import Dispositivos from './Dispositivos.svelte';
   import PainelEnvios from './PainelEnvios.svelte';
+  import Previa from './Previa.svelte';
+  import Detalhes from './Detalhes.svelte';
+  import DialogoMover from './DialogoMover.svelte';
+  import Menu from './Menu.svelte';
+  import { ui } from '../ui.svelte.ts';
 
   let menuAberto = $state(false);
   let texto = $state(app.rota.tela === 'busca' ? app.rota.q : '');
   let input = $state<HTMLInputElement | null>(null);
 
-  $effect(() => { void app.rota; menuAberto = false; });
+  // Trocar de tela fecha menu lateral, menu de contexto e prévia.
+  $effect(() => { void app.rota; menuAberto = false; ui.menu = null; ui.previa = null; });
   $effect(() => { if (app.rota.tela === 'busca') texto = app.rota.q; });
 
   function buscar(e: Event) {
@@ -81,3 +87,7 @@
   </main>
 </div>
 <PainelEnvios />
+{#if ui.detalhes}<Detalhes />{/if}
+{#if ui.mover}<DialogoMover />{/if}
+{#if ui.previa}<Previa />{/if}
+<Menu />
