@@ -696,6 +696,122 @@ export class Nuvem extends EventEmitter {
     return id === raizLink || this.ehDescendente(id, raizLink);
   }
 
+  // ---------- compartilhamento entre usuários ----------
+
+  /**
+   * Decide o que `usuarioId` pode fazer em `noId`. Dono → 'dono'. Outro usuário só passa se houver
+   * compartilhamento ativo no próprio nó ou num ancestral (feito pelo dono do nó). Caso contrário, 404
+   * idêntico ao de item inexistente, para não revelar que o item existe.
+   */
+  acesso(usuarioId: string, noId: string): { donoId: string; no: No; permissao: 'dono' | 'leitura' | 'escrita'; raizCompartilhada: string | null } {
+    const n = this.q(`SELECT ${CAMPOS_NO} FROM nos WHERE id = ?`).get(noId) as unknown as No | undefined;
+    if (!n || n.excluido_em !== null) throw new ErroNuvem(404, 'nao_encontrado', 'Item não encontrado');
+    if (n.dono_id === usuarioId) return { donoId: usuarioId, no: n, permissao: 'dono', raizCompartilhada: null };
+    const c = this.q(
+      `WITH RECURSIVE anc(id, pai_id, dono_id, nivel) AS (
+         SELECT id, pai_id, dono_id, 0 FROM nos WHERE id = ?
+         UNION ALL
+         SELECT n.id, n.pai_id, n.dono_id, anc.nivel + 1 FROM nos n JOIN anc ON n.id = anc.pai_id
+       )
+       SELECT c.no_id, c.permissao FROM anc
+       JOIN compartilhamentos c ON c.no_id = anc.id
+       WHERE c.destinatario_id = ? AND c.revogado_em IS NULL AND c.dono_id = anc.dono_id
+       ORDER BY (c.permissao = 'escrita') DESC, anc.nivel DESC LIMIT 1`,
+    ).get(noId, usuarioId) as { no_id: string; permissao: 'leitura' | 'escrita' } | undefined;
+    if (!c) throw new ErroNuvem(404, 'nao_encontrado', 'Item não encontrado');
+    // Algum ancestral na lixeira esconde tudo abaixo dele.
+    const naLixeira = this.q(
+      `WITH RECURSIVE anc(id, pai_id, excluido_em) AS (
+         SELECT id, pai_id, excluido_em FROM nos WHERE id = ?
+         UNION ALL
+         SELECT n.id, n.pai_id, n.excluido_em FROM nos n JOIN anc ON n.id = anc.pai_id WHERE anc.id <> ?
+       )
+       SELECT 1 FROM anc WHERE excluido_em IS NOT NULL LIMIT 1`,
+    ).get(noId, c.no_id);
+    if (naLixeira) throw new ErroNuvem(404, 'nao_encontrado', 'Item não encontrado');
+    return { donoId: n.dono_id, no: n, permissao: c.permissao, raizCompartilhada: c.no_id };
+  }
+
+  /** Exige permissão de escrita (dono ou compartilhamento com escrita). */
+  acessoEscrita(usuarioId: string, noId: string): ReturnType<Nuvem['acesso']> {
+    const a = this.acesso(usuarioId, noId);
+    if (a.permissao === 'leitura') throw new ErroNuvem(403, 'somente_leitura', 'Você só tem permissão de leitura aqui');
+    return a;
+  }
+
+  /**
+   * Dono da sessão de envio, para quem continua um envio numa pasta compartilhada com escrita.
+   * Quem não é dono nem tem escrita na pasta de destino recebe o mesmo 404 de envio inexistente.
+   */
+  donoDoEnvio(usuarioId: string, envioId: string): string {
+    const e = this.q('SELECT dono_id, pai_id FROM envios WHERE id = ?').get(envioId) as { dono_id: string; pai_id: string } | undefined;
+    if (!e) throw new ErroNuvem(404, 'envio', 'Envio inexistente ou expirado');
+    if (e.dono_id === usuarioId) return usuarioId;
+    try {
+      this.acessoEscrita(usuarioId, e.pai_id);
+    } catch {
+      throw new ErroNuvem(404, 'envio', 'Envio inexistente ou expirado');
+    }
+    return e.dono_id;
+  }
+
+  compartilhar(usuarioId: string, noId: string, loginDestino: unknown, permissao: unknown): { id: string } {
+    const n = this.no(usuarioId, noId);
+    if (n.pai_id === null) throw new ErroNuvem(400, 'raiz', 'Não é possível compartilhar a pasta raiz inteira');
+    if (permissao !== 'leitura' && permissao !== 'escrita') throw new ErroNuvem(400, 'permissao_invalida', 'Permissão deve ser leitura ou escrita');
+    if (typeof loginDestino !== 'string' || !loginDestino.trim()) throw new ErroNuvem(400, 'login_invalido', 'Informe o usuário');
+    const dest = this.q('SELECT id FROM usuarios WHERE login = ?').get(loginDestino.trim().toLowerCase()) as { id: string } | undefined;
+    if (!dest) throw new ErroNuvem(404, 'usuario_nao_encontrado', 'Usuário não encontrado');
+    if (dest.id === usuarioId) throw new ErroNuvem(400, 'proprio_usuario', 'Não dá para compartilhar consigo mesmo');
+    return transacao(this.db, () => {
+      const ativo = this.q('SELECT id FROM compartilhamentos WHERE no_id = ? AND destinatario_id = ? AND revogado_em IS NULL').get(noId, dest.id) as
+        | { id: string }
+        | undefined;
+      let id: string;
+      if (ativo) {
+        id = ativo.id;
+        this.q('UPDATE compartilhamentos SET permissao = ? WHERE id = ?').run(permissao, id);
+      } else {
+        id = randomUUID();
+        this.q('INSERT INTO compartilhamentos (id, dono_id, no_id, destinatario_id, permissao, criado_em) VALUES (?, ?, ?, ?, ?, ?)').run(
+          id,
+          usuarioId,
+          noId,
+          dest.id,
+          permissao,
+          agora(),
+        );
+      }
+      this.auditar(usuarioId, 'compartilhado', `${n.nome} → ${loginDestino.trim().toLowerCase()} (${permissao})`);
+      return { id };
+    });
+  }
+
+  compartilhamentos(usuarioId: string, noId: string): Array<{ id: string; login: string; nome: string; permissao: string; criado_em: number }> {
+    this.no(usuarioId, noId);
+    return this.q(
+      `SELECT c.id, u.login, u.nome, c.permissao, c.criado_em FROM compartilhamentos c JOIN usuarios u ON u.id = c.destinatario_id
+       WHERE c.no_id = ? AND c.dono_id = ? AND c.revogado_em IS NULL ORDER BY u.login`,
+    ).all(noId, usuarioId) as Array<{ id: string; login: string; nome: string; permissao: string; criado_em: number }>;
+  }
+
+  revogarCompartilhamento(usuarioId: string, id: string): void {
+    const r = this.q('UPDATE compartilhamentos SET revogado_em = ? WHERE id = ? AND dono_id = ? AND revogado_em IS NULL').run(agora(), id, usuarioId);
+    if (r.changes === 0) throw new ErroNuvem(404, 'nao_encontrado', 'Compartilhamento não encontrado');
+    this.auditar(usuarioId, 'compartilhamento_revogado', id);
+  }
+
+  /** O que outros usuários compartilharam comigo (só itens fora da lixeira). */
+  compartilhadosComigo(usuarioId: string): Array<No & { dono_login: string; dono_nome: string; permissao: string; compartilhamento_id: string }> {
+    const campos = CAMPOS_NO.split(', ').map((c) => `n.${c}`).join(', ');
+    return this.q(
+      `SELECT ${campos}, u.login AS dono_login, u.nome AS dono_nome, c.permissao, c.id AS compartilhamento_id
+       FROM compartilhamentos c JOIN nos n ON n.id = c.no_id JOIN usuarios u ON u.id = c.dono_id
+       WHERE c.destinatario_id = ? AND c.revogado_em IS NULL AND n.excluido_em IS NULL AND n.dono_id = c.dono_id
+       ORDER BY n.tipo DESC, n.chave_nome`,
+    ).all(usuarioId) as unknown as Array<No & { dono_login: string; dono_nome: string; permissao: string; compartilhamento_id: string }>;
+  }
+
   // ---------- manutenção ----------
 
   /** Expira envios, esvazia a lixeira antiga e apaga blocos sem referência. Nunca varre o disco. */

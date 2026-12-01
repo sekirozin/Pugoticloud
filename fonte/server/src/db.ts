@@ -167,6 +167,20 @@ const MIGRACOES: string[] = [
   `
   ALTER TABLE usuarios ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
   `,
+  // 5: compartilhamento explícito entre usuários. Sem linha ativa aqui, ninguém enxerga nó alheio.
+  `
+  CREATE TABLE compartilhamentos (
+    id TEXT PRIMARY KEY,
+    dono_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    no_id TEXT NOT NULL REFERENCES nos(id) ON DELETE CASCADE,
+    destinatario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    permissao TEXT NOT NULL CHECK (permissao IN ('leitura', 'escrita')),
+    criado_em INTEGER NOT NULL,
+    revogado_em INTEGER
+  );
+  CREATE INDEX compartilhamentos_dest ON compartilhamentos(destinatario_id) WHERE revogado_em IS NULL;
+  CREATE INDEX compartilhamentos_no ON compartilhamentos(no_id);
+  `,
 ];
 
 export function abrirDb(caminho: string): Db {

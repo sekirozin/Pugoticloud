@@ -17,7 +17,7 @@ export interface Config {
   producao: boolean;
   /** Contas Pugotilab liberadas (decisão do usuário, 26/11: só `sekiro` no início). */
   usuarios: string[];
-  /** Contas com papel administrativo no Pugoticloud. NÃ£o amplia a lista de contas liberadas. */
+  /** Contas com papel administrativo no Pugoticloud. Não amplia a lista de contas liberadas. */
   administradores: string[];
   /** Endpoint interno do pugotilab-auth que confere a sessão; null desliga o login Pugotilab. */
   urlPerfil: string | null;

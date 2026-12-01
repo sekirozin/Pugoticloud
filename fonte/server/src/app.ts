@@ -101,7 +101,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
   const origemAvatar = config.urlPerfil && config.urlLogin.startsWith('https://') ? new URL(config.urlLogin).origin : null;
   const CSP = montarCsp(origemAvatar);
   const pugotilab = config.urlPerfil ? new Pugotilab(config.urlPerfil, origemAvatar) : null;
-  const liberado = (login: string) => config.usuarios.includes(login.toLowerCase());
+  const liberado = (login: string) => config.usuarios.includes('*') || config.usuarios.includes(login.toLowerCase());
 
   await app.register(cookie);
   await app.register(websocket, { options: { maxPayload: 1024 } });
@@ -277,18 +277,22 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
 
   app.get<{ Params: { id: string } }>('/api/nos/:id', async (req) => {
     const uid = exigir(req);
-    const n = nuvem.no(uid, req.params.id);
-    return { no: noPublico(n), caminho: nuvem.caminho(uid, n.id) };
+    const a = nuvem.acesso(uid, req.params.id);
+    let caminho = nuvem.caminho(a.donoId, a.no.id);
+    if (a.raizCompartilhada) caminho = caminho.slice(Math.max(0, caminho.findIndex((c) => c.id === a.raizCompartilhada)));
+    return { no: noPublico(a.no), caminho, permissao: a.permissao };
   });
 
   app.get<{ Params: { id: string }; Querystring: { cursor?: string; limite?: string } }>('/api/nos/:id/itens', async (req) => {
     const uid = exigir(req);
-    const r = nuvem.listar(uid, req.params.id, { cursor: req.query.cursor, limite: req.query.limite ? Number(req.query.limite) : undefined });
+    const a = nuvem.acesso(uid, req.params.id);
+    const r = nuvem.listar(a.donoId, req.params.id, { cursor: req.query.cursor, limite: req.query.limite ? Number(req.query.limite) : undefined });
     return { itens: r.itens.map(noPublico), proximo: r.proximo };
   });
 
   app.post<{ Params: { id: string }; Body: { nome: string } }>('/api/nos/:id/pastas', async (req) => {
-    return noPublico(nuvem.criarPasta(exigir(req), req.params.id, req.body?.nome));
+    const a = nuvem.acessoEscrita(exigir(req), req.params.id);
+    return noPublico(nuvem.criarPasta(a.donoId, req.params.id, req.body?.nome));
   });
 
   app.patch<{ Params: { id: string }; Body: { nome: string } }>('/api/nos/:id', async (req) => {
@@ -329,18 +333,18 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
   app.post<{ Body: { paiId: string; nome: string; tamanho: number; blocos: Array<{ sha256: string; tamanho: number }>; versaoBase?: string } }>(
     '/api/envios',
     { bodyLimit: 16 * 1024 * 1024 },
-    async (req) => nuvem.iniciarEnvio(exigir(req), req.body),
+    async (req) => nuvem.iniciarEnvio(nuvem.acessoEscrita(exigir(req), String(req.body?.paiId)).donoId, req.body),
   );
 
   app.put<{ Params: { id: string; ordem: string }; Body: Buffer }>('/api/envios/:id/blocos/:ordem', async (req) => {
     const uid = exigir(req);
     if (!Buffer.isBuffer(req.body)) throw new ErroNuvem(415, 'tipo', 'Envie o bloco como application/octet-stream');
-    await nuvem.enviarBloco(uid, req.params.id, Number(req.params.ordem), req.body);
+    await nuvem.enviarBloco(nuvem.donoDoEnvio(uid, req.params.id), req.params.id, Number(req.params.ordem), req.body);
     return { ok: true };
   });
 
   app.post<{ Params: { id: string }; Body: { aparelho?: string } }>('/api/envios/:id/concluir', async (req) => {
-    const r = nuvem.concluirEnvio(exigir(req), req.params.id, req.body?.aparelho?.slice(0, 60));
+    const r = nuvem.concluirEnvio(nuvem.donoDoEnvio(exigir(req), req.params.id), req.params.id, req.body?.aparelho?.slice(0, 60));
     return { no: noPublico(r.no), conflito: r.conflito };
   });
 
@@ -375,7 +379,29 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
 
   app.get<{ Params: { id: string }; Querystring: { versao?: string; inline?: string } }>('/api/nos/:id/conteudo', async (req, rep) => {
     const uid = exigir(req);
-    return servirConteudo(req, rep, uid, nuvem.no(uid, req.params.id), req.query.versao, req.query.inline === '1');
+    const a = nuvem.acesso(uid, req.params.id);
+    return servirConteudo(req, rep, a.donoId, a.no, a.permissao === 'dono' ? req.query.versao : undefined, req.query.inline === '1');
+  });
+
+  // ---------- compartilhamento ----------
+
+  app.get('/api/compartilhados', async (req) => ({
+    itens: nuvem.compartilhadosComigo(exigir(req)).map((n) => ({
+      ...noPublico(n), donoLogin: n.dono_login, donoNome: n.dono_nome, permissao: n.permissao,
+    })),
+  }));
+
+  app.get<{ Params: { id: string } }>('/api/nos/:id/compartilhamentos', async (req) => ({
+    compartilhamentos: nuvem.compartilhamentos(exigir(req), req.params.id),
+  }));
+
+  app.post<{ Params: { id: string }; Body: { login?: string; permissao?: string } }>('/api/nos/:id/compartilhamentos', async (req) =>
+    nuvem.compartilhar(exigir(req), req.params.id, req.body?.login, req.body?.permissao ?? 'leitura'),
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/compartilhamentos/:id', async (req) => {
+    nuvem.revogarCompartilhamento(exigir(req), req.params.id);
+    return { ok: true };
   });
 
   // ---------- sincronização ----------
