@@ -268,12 +268,13 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 .grade .item .rotulo { white-space: normal; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
 .grade .item .mais { position: absolute; top: 6px; right: 6px; }
 
-.ic-tipo.pasta { color: var(--c-pasta); }
-.ic-tipo.imagem { color: var(--c-imagem); }
-.ic-tipo.video { color: var(--c-video); }
-.ic-tipo.audio { color: var(--c-audio); }
-.ic-tipo.pdf { color: var(--c-pdf); }
-.ic-tipo.texto { color: var(--c-texto); }
+/* cores por tipo em todo lugar, como na versão anterior; a pasta tem preenchimento translúcido */
+svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18; }
+.ic-tipo svg.ic-imagem { color: var(--c-imagem); }
+.ic-tipo svg.ic-video { color: var(--c-video); }
+.ic-tipo svg.ic-audio { color: var(--c-audio); }
+.ic-tipo svg.ic-pdf { color: var(--c-pdf); }
+.ic-tipo svg.ic-texto { color: var(--c-texto); }
 
 @media (max-width: 760px) {
   .lista .cab, .lista .item { grid-template-columns: 36px minmax(0, 1fr) 80px 40px; }

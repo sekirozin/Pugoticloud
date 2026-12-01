@@ -1,7 +1,7 @@
 <script lang="ts" module>
   // Ícones de traço (stroke = currentColor), desenhados em grade 24×24.
   const D = {
-    pasta: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+    pasta: ['M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2h7.4A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z'],
     'nova-pasta': ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M12 10v6', 'M9 13h6'],
     arquivo: ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5'],
     imagem: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M4 16l5-5 4 4 2-2 5 5', 'M15.5 8.5h.01'],
@@ -44,6 +44,6 @@
   let { nome, tam, classe = '' }: { nome: NomeIcone; tam?: 'p' | 'g'; classe?: string } = $props();
 </script>
 
-<svg class="ic {tam ?? ''} {classe}" viewBox="0 0 24 24" aria-hidden="true">
+<svg class="ic ic-{nome} {tam ?? ''} {classe}" viewBox="0 0 24 24" aria-hidden="true">
   {#each D[nome] as d (d)}<path {d} />{/each}
 </svg>
