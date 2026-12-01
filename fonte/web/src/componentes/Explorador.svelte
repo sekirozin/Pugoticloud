@@ -33,6 +33,13 @@
   const selecionados = $derived(itens.filter((i) => sel.includes(i.id)));
   const caminho = $derived(det?.caminho ?? []);
 
+  // Tira da seleção o que sumiu da pasta (excluído, movido…). Fica aqui, e não só na lista,
+  // porque a lista sai da tela quando a pasta esvazia.
+  $effect(() => {
+    const ids = new Set(itens.map((i) => i.id));
+    if (sel.some((s) => !ids.has(s))) sel = sel.filter((s) => ids.has(s));
+  });
+
   async function carregar(silencioso = false) {
     if (!silencioso) carregando = true;
     try {

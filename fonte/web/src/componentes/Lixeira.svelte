@@ -21,6 +21,11 @@
   });
   $effect(() => { document.title = 'Lixeira – Pugoticloud'; });
 
+  $effect(() => {
+    const ids = new Set((itens ?? []).map((i) => i.id));
+    if (sel.some((s) => !ids.has(s))) sel = sel.filter((s) => ids.has(s));
+  });
+
   const qtd = (n: number) => plural(n, 'item', 'itens');
 
   async function restaurar(ids: string[]) {
