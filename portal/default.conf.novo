@@ -92,10 +92,10 @@ server {
   }
 }
 
-# Pugoticloud (teste, 26/11). Nextcloud continua em cloud.pugotilab.com.
+# Pugoticloud (teste, 26/11). Nextcloud em nextcloud.pugotilab.com.
 server {
   listen 80;
-  server_name pugoticloud.pugotilab.com;
+  server_name cloud.pugotilab.com pugoticloud.pugotilab.com;
   client_max_body_size 16m;          # blocos de até 8 MiB + lista de blocos no início do envio
 
   location / {

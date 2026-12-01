@@ -15,7 +15,7 @@ npm ci
 npm run desktop:dev
 ```
 
-O servidor informado precisa oferecer `/api/desktop/config` com protocolo 1 e ter o Pugotilab Auth configurado. A release anterior do servidor não suporta o novo fluxo. Use o endereço da instalação, sem caminho: `https://pugoticloud.pugotilab.com`, por exemplo. HTTP só é aceito para loopback no desenvolvimento.
+O servidor informado precisa oferecer `/api/desktop/config` com protocolo 1 e ter o Pugotilab Auth configurado. A release anterior do servidor não suporta o novo fluxo. Use o endereço da instalação, sem caminho: `https://cloud.pugotilab.com`, por exemplo. HTTP só é aceito para loopback no desenvolvimento.
 
 A página `/desktop/autorizar/:id` é servida pelo backend, independentemente do bundle web. O Auth deve permitir retornar à origem desse servidor. Nenhuma senha da conta é digitada dentro do aplicativo.
 

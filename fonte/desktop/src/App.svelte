@@ -7,7 +7,7 @@
   type Login = { id: string; codigo: string; expiraEm: number; intervalo: number };
   let etapa = $state(1);
   let aba = $state<'status' | 'pastas' | 'atividade' | 'configuracoes'>('status');
-  let endereco = $state('https://pugoticloud.pugotilab.com');
+  let endereco = $state('https://cloud.pugotilab.com');
   let servidor = $state('');
   let nome = $state('Meu computador');
   let ocupado = $state(false);
