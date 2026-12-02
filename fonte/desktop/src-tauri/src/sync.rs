@@ -42,7 +42,14 @@ struct Local { pasta: bool, conteudo: Option<Conteudo> }
 #[serde(rename_all="camelCase")]
 pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<String>, pub erro: Option<String> }
 pub type Painel = Arc<Mutex<Status>>;
-fn evento(p: &Painel, texto: String) { if let Ok(mut s)=p.lock() { s.atividade.insert(0,texto); s.atividade.truncate(100); } }
+/// Arquivo de log da Atividade (definido pelo app; vazio nos testes). Gira em 5 MiB, guardando um .1.
+pub static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+pub fn registrar_log(texto: &str) {
+    let Some(p)=LOG.get() else {return};
+    if fs::metadata(p).is_ok_and(|m|m.len()>5*1024*1024) {let _=fs::rename(p,p.with_extension("log.1"));}
+    if let Ok(mut f)=File::options().create(true).append(true).open(p) {let _=writeln!(f,"{} {texto}",agora());}
+}
+fn evento(p: &Painel, texto: String) { registrar_log(&texto); if let Ok(mut s)=p.lock() { s.atividade.insert(0,texto); s.atividade.truncate(100); } }
 fn progresso(p: &Painel, fase: &str, item: &str, bytes: u64, total: u64) { if let Ok(mut s)=p.lock() { s.fase=fase.into();s.item=item.into();s.bytes=bytes;s.total=total; } }
 fn continuar(pausa: &AtomicBool) -> R<()> { if pausa.load(Ordering::Relaxed) { Err("Sincronização pausada".into()) } else { Ok(()) } }
 

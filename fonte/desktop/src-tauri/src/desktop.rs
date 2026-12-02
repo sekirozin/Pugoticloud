@@ -62,6 +62,9 @@ fn iniciar_sync(app: &AppHandle) {
 }
 
 fn fase(painel: &Painel, fase: &str, erro: Option<String>) {
+    if let Some(e) = erro.as_ref() {
+        crate::sync::registrar_log(&format!("Erro ({fase}): {e}"));
+    }
     if let Ok(mut s) = painel.lock() {
         s.fase = fase.into();
         s.erro = erro;
@@ -100,6 +103,7 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
                     .map_err(|_| "Pasta de dados indisponível".to_string())
                     .and_then(|dir| {
                         std::fs::create_dir_all(&dir).map_err(|_| "Não foi possível criar a pasta de dados".to_string())?;
+                        let _ = crate::sync::LOG.set(dir.join("atividade.log"));
                         let id = Sha256::digest(
                             format!("{}|{}|{}", c.config.servidor, c.config.perfil.id, sel.pasta_local).as_bytes(),
                         );
