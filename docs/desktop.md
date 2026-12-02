@@ -8,7 +8,7 @@ O usuário informa o servidor antes do login. O cliente confere produto e versã
 
 A migração 3 adiciona dispositivos e solicitações de autorização. Solicitações expiram em dez minutos; credenciais expiram em noventa dias ou quando revogadas. A consulta de autorização pode ser repetida após perda de resposta. A API mantém a autenticação web existente e acrescenta Bearer para o desktop. Detalhes para executar e validar estão em [README do desktop](../fonte/desktop/README.md).
 
-Ainda faltam motor de sincronização, bandeja, inicialização automática, atualização do aplicativo e validação em computadores reais. A seleção salva não inicia transferências. A versão de produção precisa receber a API nova antes de aceitar conexões deste app.
+Desde a 0.4 o motor sincroniza nos dois sentidos, com cache de hashes locais, feed de mudanças e observador da pasta (02/12/2026; detalhes no README do desktop). Ainda faltam transferências em paralelo, inicialização automática configurável, atualização do aplicativo e validação no Windows 11.
 
 ## Experiência da primeira versão
 

@@ -2,7 +2,7 @@
 
 Prévia para CachyOS e Windows 11. Fluxo implementado: informar o servidor, autorizar o computador pelo Pugotilab Auth no navegador e selecionar uma pasta local e as pastas remotas. Preferências são persistidas; a credencial fica no Secret Service do Linux ou no Windows Credential Manager.
 
-Esta versão ainda não transfere arquivos. Não tem bandeja, início automático ou arquivos sob demanda. O assistente informa essa limitação antes de salvar a seleção.
+A versão 0.4 sincroniza nos dois sentidos (ver "Motor de sincronização" abaixo), com ícone na bandeja. Ainda não tem início automático configurável, atualização automática nem arquivos sob demanda.
 
 ## Executar
 
@@ -47,6 +47,16 @@ O diretório de configuração do sistema, identificado por `com.pugotilab.pugot
 
 O backend aplica a migração SQLite 3. Faça backup consistente antes de publicar. A autorização temporária dura dez minutos; a credencial do dispositivo dura noventa dias. A revogação usa `DELETE /api/desktop/dispositivos/:id`; a conta pode listar seus dispositivos por `GET /api/desktop/dispositivos`. Um dispositivo pode revogar a si mesmo, mas não aprovar outro computador.
 
+## Motor de sincronização
+
+`src-tauri/src/sync.rs`. Cada ciclo compara três estados: a base (último estado confirmado), o disco local e a nuvem.
+
+- **Disco local:** a varredura só lê metadados. O hash de cada arquivo fica em `cache_local` com uma marca (tamanho, mtime e, no Unix, ctime, inode e dispositivo); só arquivos novos ou com marca diferente são relidos. Arquivos alterados há menos de 2 s são lidos sem entrar no cache. Arquivo ilegível ou mudando durante a leitura é pulado naquele ciclo.
+- **Nuvem:** o estado por id fica na tabela `remoto` e é atualizado por `/api/mudancas` a partir do cursor `seq`. O inventário completo (`/api/desktop/inventario`) roda na primeira vez, a cada 6 h, quando o cursor do servidor volta (servidor restaurado de backup) e quando uma pasta sai da lixeira, porque o feed registra só a pasta e não os filhos.
+- **Nomes:** nomes incompatíveis com Windows/Linux, itens cujo pai está na lixeira e nomes que só diferem por maiúsculas ficam de fora, com aviso único na Atividade, sem interromper o ciclo.
+- **Gatilhos:** um observador recursivo (`notify`) acorda o ciclo 3 s depois de uma alteração local; sem ele, o ciclo roda a cada 60 s.
+- **Falhas:** erro num arquivo vai para a Atividade e o ciclo segue. Rede, servidor, sessão, pausa e pasta local indisponível interrompem o ciclo.
+
 ## Próxima etapa
 
-Implementar o motor com banco local, fila persistente, varredura inicial e sincronização bidirecional. Antes de propagar alterações, completar as precondições de criação, movimento e exclusão no servidor, a identificação estável da versão concluída e a verificação de conteúdo no download. O plano completo está em [desktop.md](../../docs/desktop.md).
+Transferências em paralelo, progresso com quantidade, velocidade e tempo restante, retomada de envios grandes, lista de conflitos e erros com "tentar de novo", aviso remoto por WebSocket, início automático configurável e instalador validado no Windows 11. O plano completo está em [desktop.md](../../docs/desktop.md).
