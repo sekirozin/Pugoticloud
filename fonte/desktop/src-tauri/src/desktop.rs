@@ -193,66 +193,191 @@ fn milhar(n: u64) -> String {
     out
 }
 
-/// Estado resumido para a bandeja: (ícone, texto).
-fn resumo(estado: &Estado) -> (crate::icones::Estado, String) {
+/// Estado resumido para a bandeja: (ícone, título, detalhe). O título vai na primeira linha do menu e na
+/// dica; o detalhe só na dica (passar o mouse).
+fn resumo(estado: &Estado) -> (crate::icones::Estado, String, String) {
     use crate::icones::Estado as I;
     let s = match estado.painel.lock() {
         Ok(s) => s.clone(),
-        Err(_) => return (I::Erro, "Estado indisponível".into()),
+        Err(_) => return (I::Erro, "Estado indisponível".into(), String::new()),
+    };
+    let ultima = if s.ultima > 0 {
+        let min = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0).saturating_sub(s.ultima) / 60;
+        match min { 0 => "Última sincronização: agora".to_string(), 1 => "Última sincronização: há 1 minuto".into(), m if m < 60 => format!("Última sincronização: há {m} minutos"), m => format!("Última sincronização: há {} h", m / 60) }
+    } else {
+        String::new()
     };
     if estado.pausa.load(Ordering::SeqCst) {
-        return (I::Pausado, "Sincronização pausada".into());
+        return (I::Pausado, "Sincronização pausada".into(), ultima);
     }
     match s.fase.as_str() {
         "erro" => {
             let e = s.erro.unwrap_or_default();
             let sem_rede = ["conex", "connection", "error sending", "demorou", "timed out", "dns"].iter().any(|x| e.to_lowercase().contains(x));
             if sem_rede {
-                (I::Offline, "Sem conexão com o servidor; tentando de novo".into())
+                (I::Offline, "Sem conexão com o servidor".into(), format!("Tentando de novo em instantes. {ultima}"))
             } else {
-                (I::Erro, format!("Erro: {}", e.chars().take(80).collect::<String>()))
+                (I::Erro, "Erro na sincronização".into(), e.chars().take(160).collect())
             }
         }
         "sincronizando" | "verificando" | "enviando" | "baixando" => {
             if s.itens > 0 {
-                (I::Sincronizando, format!("Sincronizando: {} de {} itens", milhar(s.feitos.min(s.itens)), milhar(s.itens)))
+                let feitos = s.feitos.min(s.itens);
+                let pct = feitos * 100 / s.itens;
+                let mut d = format!("{} de {} itens conferidos", milhar(feitos), milhar(s.itens));
+                if !s.item.is_empty() {
+                    let acao = match s.fase.as_str() { "enviando" => "Enviando", "baixando" => "Baixando", _ => "Verificando" };
+                    d.push_str(&format!("\n{acao}: {}", s.item.rsplit('/').next().unwrap_or(&s.item)));
+                }
+                (I::Sincronizando, format!("Sincronizando — {pct}%"), d)
             } else {
-                (I::Sincronizando, "Verificando arquivos…".into())
+                (I::Sincronizando, "Verificando arquivos…".into(), "Lendo a pasta local e as mudanças da nuvem".into())
             }
         }
         "sincronizado" => match s.erro {
-            Some(e) => (I::EmDia, format!("Em dia ({e})")),
-            None => (I::EmDia, "Arquivos em dia".into()),
+            Some(e) => (I::EmDia, "Arquivos em dia".into(), format!("{e}\n{ultima}")),
+            None => (I::EmDia, "Arquivos em dia".into(), ultima),
         },
-        "parado" => (I::Pausado, "Sincronização não configurada".into()),
-        _ => (I::Sincronizando, "Iniciando…".into()),
+        "parado" => (I::Pausado, "Sincronização não configurada".into(), "Abra o Pugoticloud para escolher as pastas".into()),
+        _ => (I::Sincronizando, "Iniciando…".into(), String::new()),
     }
 }
 
-/// Atualiza ícone, dica e a primeira linha do menu da bandeja a cada 2 s.
-fn vigiar_bandeja(app: AppHandle, status: MenuItem<tauri::Wry>) {
+fn alternar_pausa(app: &AppHandle) {
+    let p = &app.state::<Estado>().pausa;
+    p.store(!p.load(Ordering::SeqCst), Ordering::SeqCst);
+    iniciar_sync(app);
+}
+
+/// Bandeja do Tauri (Windows/macOS e reserva no Linux). A dica com o detalhe aparece no Windows.
+fn bandeja_tauri(app: &tauri::App) -> tauri::Result<()> {
     use crate::icones::Estado as I;
+    let h = app.handle();
+    let status = MenuItem::with_id(h, "status", "Iniciando…", false, None::<&str>)?;
+    let separador = tauri::menu::PredefinedMenuItem::separator(h)?;
+    let itens = (
+        MenuItem::with_id(h, "mostrar", "Abrir Pugoticloud", true, None::<&str>)?,
+        MenuItem::with_id(h, "pausar", "Pausar/retomar", true, None::<&str>)?,
+        MenuItem::with_id(h, "agora", "Sincronizar agora", true, None::<&str>)?,
+        MenuItem::with_id(h, "sair", "Sair", true, None::<&str>)?,
+    );
+    let menu = Menu::with_items(h, &[&status, &separador, &itens.0, &itens.1, &itens.2, &itens.3])?;
+    TrayIconBuilder::with_id("principal")
+        .tooltip("Pugoticloud")
+        .menu(&menu)
+        .icon(icone(I::Sincronizando))
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "mostrar" => mostrar(app),
+            "pausar" => alternar_pausa(app),
+            "agora" => iniciar_sync(app),
+            "sair" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    let app = h.clone();
     let icones: Vec<(I, tauri::image::Image<'static>)> =
         [I::Sincronizando, I::EmDia, I::Pausado, I::Offline, I::Erro].into_iter().map(|e| (e, icone(e))).collect();
     let _ = std::thread::Builder::new().name("pugoticloud-bandeja".into()).spawn(move || {
-        let mut anterior: (Option<I>, String) = (None, String::new());
+        let mut anterior = None;
         loop {
-            let (k, texto) = resumo(&app.state::<Estado>());
-            if (Some(k), texto.clone()) != anterior {
+            let r = resumo(&app.state::<Estado>());
+            if Some(&r) != anterior.as_ref() {
                 if let Some(tray) = app.tray_by_id("principal") {
-                    if anterior.0 != Some(k) {
-                        if let Some((_, img)) = icones.iter().find(|(c, _)| *c == k) {
+                    if anterior.as_ref().map(|a: &(I, String, String)| a.0) != Some(r.0) {
+                        if let Some((_, img)) = icones.iter().find(|(c, _)| *c == r.0) {
                             let _ = tray.set_icon(Some(img.clone()));
                         }
                     }
-                    let _ = tray.set_tooltip(Some(format!("Pugoticloud — {texto}")));
+                    let _ = tray.set_tooltip(Some(format!("Pugoticloud — {}\n{}", r.1, r.2).trim_end().to_string()));
                 }
-                let _ = status.set_text(&texto);
-                anterior = (Some(k), texto);
+                let _ = status.set_text(&r.1);
+                anterior = Some(r);
             }
             std::thread::sleep(Duration::from_secs(2));
         }
     });
+    Ok(())
+}
+
+/// Linux: StatusNotifierItem direto (ksni). A libappindicator usada pelo Tauri não mostra dica ao passar o
+/// mouse; o KDE mostra título e descrição da dica do SNI.
+#[cfg(target_os = "linux")]
+mod bandeja_sni {
+    use super::*;
+    use crate::icones::Estado as I;
+    use ksni::blocking::TrayMethods;
+
+    pub struct Bandeja {
+        app: AppHandle,
+        estado: (I, String, String),
+        icones: Vec<(I, Vec<ksni::Icon>)>,
+    }
+
+    fn pixmap(e: I) -> Vec<ksni::Icon> {
+        [22u32, 32, 64]
+            .into_iter()
+            .map(|lado| {
+                let rgba = crate::icones::desenhar(e, lado);
+                let data = rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+                ksni::Icon { width: lado as i32, height: lado as i32, data }
+            })
+            .collect()
+    }
+
+    impl ksni::Tray for Bandeja {
+        fn id(&self) -> String {
+            "pugoticloud".into()
+        }
+        fn title(&self) -> String {
+            "Pugoticloud".into()
+        }
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            self.icones.iter().find(|(e, _)| *e == self.estado.0).map(|(_, p)| p.clone()).unwrap_or_default()
+        }
+        fn tool_tip(&self) -> ksni::ToolTip {
+            ksni::ToolTip {
+                title: format!("Pugoticloud — {}", self.estado.1),
+                description: self.estado.2.clone(),
+                ..Default::default()
+            }
+        }
+        fn activate(&mut self, _x: i32, _y: i32) {
+            mostrar(&self.app);
+        }
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            use ksni::menu::*;
+            let pausado = self.estado.0 == I::Pausado;
+            vec![
+                StandardItem { label: self.estado.1.clone(), enabled: false, ..Default::default() }.into(),
+                MenuItem::Separator,
+                StandardItem { label: "Abrir Pugoticloud".into(), activate: Box::new(|t: &mut Self| mostrar(&t.app)), ..Default::default() }.into(),
+                StandardItem {
+                    label: if pausado { "Retomar sincronização" } else { "Pausar sincronização" }.into(),
+                    activate: Box::new(|t: &mut Self| alternar_pausa(&t.app)),
+                    ..Default::default()
+                }
+                .into(),
+                StandardItem { label: "Sincronizar agora".into(), activate: Box::new(|t: &mut Self| iniciar_sync(&t.app)), ..Default::default() }.into(),
+                MenuItem::Separator,
+                StandardItem { label: "Sair".into(), activate: Box::new(|t: &mut Self| t.app.exit(0)), ..Default::default() }.into(),
+            ]
+        }
+    }
+
+    pub fn iniciar(app: &AppHandle) -> bool {
+        let icones = [I::Sincronizando, I::EmDia, I::Pausado, I::Offline, I::Erro].into_iter().map(|e| (e, pixmap(e))).collect();
+        let estado = resumo(&app.state::<Estado>());
+        let Ok(handle) = (Bandeja { app: app.clone(), estado, icones }).spawn() else { return false };
+        let app = app.clone();
+        let _ = std::thread::Builder::new().name("pugoticloud-bandeja".into()).spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let r = resumo(&app.state::<Estado>());
+            if handle.update(|t: &mut Bandeja| if t.estado != r { t.estado = r; }).is_none() {
+                return;
+            }
+        });
+        true
+    }
 }
 
 fn mostrar(app: &AppHandle) {
@@ -561,34 +686,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let h = app.handle();
-            let status = MenuItem::with_id(h, "status", "Iniciando…", false, None::<&str>)?;
-            let separador = tauri::menu::PredefinedMenuItem::separator(h)?;
-            let itens = (
-                MenuItem::with_id(h, "mostrar", "Abrir Pugoticloud", true, None::<&str>)?,
-                MenuItem::with_id(h, "pausar", "Pausar/retomar", true, None::<&str>)?,
-                MenuItem::with_id(h, "agora", "Sincronizar agora", true, None::<&str>)?,
-                MenuItem::with_id(h, "sair", "Sair", true, None::<&str>)?,
-            );
-            let menu = Menu::with_items(h, &[&status, &separador, &itens.0, &itens.1, &itens.2, &itens.3])?;
-            let mut tray = TrayIconBuilder::with_id("principal")
-                .tooltip("Pugoticloud")
-                .menu(&menu)
-                .on_menu_event(|app, ev| match ev.id().as_ref() {
-                    "mostrar" => mostrar(app),
-                    "pausar" => {
-                        let p = &app.state::<Estado>().pausa;
-                        p.store(!p.load(Ordering::SeqCst), Ordering::SeqCst);
-                        iniciar_sync(app);
-                    }
-                    "agora" => iniciar_sync(app),
-                    "sair" => app.exit(0),
-                    _ => {}
-                });
-            tray = tray.icon(icone(crate::icones::Estado::Sincronizando));
-            if tray.build(app).is_ok() {
+            #[cfg(target_os = "linux")]
+            let tem_bandeja = bandeja_sni::iniciar(app.handle()) || bandeja_tauri(app).is_ok();
+            #[cfg(not(target_os = "linux"))]
+            let tem_bandeja = bandeja_tauri(app).is_ok();
+            if tem_bandeja {
                 app.state::<Estado>().bandeja.store(true, Ordering::SeqCst);
-                vigiar_bandeja(h.clone(), status);
                 // Início com a sessão (--minimizado): só a bandeja, sem abrir a janela.
                 if std::env::args().any(|a| a == "--minimizado") {
                     if let Some(j) = app.get_webview_window("main") {

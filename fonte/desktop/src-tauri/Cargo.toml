@@ -15,7 +15,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-opener", "dep:tauri-plugin-deep-link", "dep:tauri-plugin-single-instance", "dep:keyring", "dep:notify"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-opener", "dep:tauri-plugin-deep-link", "dep:tauri-plugin-single-instance", "dep:keyring", "dep:notify", "dep:ksni"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -40,6 +40,7 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"], option
 notify = { version = "8", default-features = false, features = ["macos_fsevent"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"], optional = true }
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
