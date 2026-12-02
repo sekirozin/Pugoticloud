@@ -27,6 +27,7 @@
   }
   const antesDeFechar = (e: BeforeUnloadEvent) => { if (temPendentes()) e.preventDefault(); };
   const atual = (t: string) => app.rota.tela === t;
+  const emConfiguracoes = $derived(app.rota.tela === 'configuracoes' || app.rota.tela === 'dispositivos');
 
   // Arrastar itens para "Meus arquivos" move para a raiz.
   let alvoRaiz = $state(false);
@@ -48,24 +49,30 @@
 
 <svelte:window onbeforeunload={antesDeFechar} />
 
-<div class="layout">
+<div class="layout" class:menu-expandido={menuAberto}>
   <header class="topo">
-    <button class="icone menu-movel" title="Menu" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
+    <button class="icone menu-lateral-gatilho" title={menuAberto ? 'Recolher menu' : 'Expandir menu'} aria-label="Menu" aria-controls="menu-lateral" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
     <a class="marca-app" href="/"><img src="/icone.svg" alt="" /><span>Pugoticloud</span></a>
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
     <div class="acoes-topo">
       <BuscaGlobal />
-      <a class="icone configuracoes-gatilho" href="/configuracoes" aria-label="Configurações" title="Configurações" aria-current={atual('configuracoes') ? 'page' : undefined}><Icone nome="configuracoes" /></a>
+      <a class="icone configuracoes-gatilho" href="/configuracoes" aria-label="Configurações" title="Configurações" aria-current={emConfiguracoes ? 'page' : undefined}><Icone nome="configuracoes" /></a>
       <MenuUsuario aoSair={pedirSair} />
     </div>
   </header>
 
-  <nav class="lateral" class:aberta={menuAberto} aria-label="Navegação">
+  <nav id="menu-lateral" class="lateral" class:aberta={menuAberto} aria-label={emConfiguracoes ? 'Configurações' : 'Navegação'}>
+    {#if emConfiguracoes}
+      <a href="/" aria-label="Voltar aos arquivos" title="Voltar aos arquivos"><Icone nome="esq" /> <span class="lateral-rotulo">Voltar aos arquivos</span></a>
+      <h2 class="lateral-titulo">Configurações</h2>
+      <a href="/configuracoes" class:atual={atual('configuracoes')} aria-current={atual('configuracoes') ? 'page' : undefined} aria-label="Aparência" title="Aparência"><Icone nome="grade" /> <span class="lateral-rotulo">Aparência</span></a>
+      <a href="/configuracoes/dispositivos" class:atual={atual('dispositivos')} aria-current={atual('dispositivos') ? 'page' : undefined} aria-label="Dispositivos" title="Dispositivos"><Icone nome="dispositivo" /> <span class="lateral-rotulo">Dispositivos</span></a>
+    {:else}
     <a href="/" class:atual={atual('pasta')} class:alvo={alvoRaiz}
-      ondragover={sobreRaiz} ondragleave={() => (alvoRaiz = false)} ondrop={soltouRaiz}><Icone nome="pasta" /> Meus arquivos</a>
-    <a href="/compartilhados" class:atual={atual('compartilhados')}><Icone nome="compartilhar" /> Compartilhados comigo</a>
-    <a href="/dispositivos" class:atual={atual('dispositivos')}><Icone nome="dispositivo" /> Dispositivos</a>
-    <a href="/lixeira" class:atual={atual('lixeira')}><Icone nome="lixeira" /> Lixeira</a>
+      ondragover={sobreRaiz} ondragleave={() => (alvoRaiz = false)} ondrop={soltouRaiz} aria-label="Meus arquivos" title="Meus arquivos"><Icone nome="pasta" /> <span class="lateral-rotulo">Meus arquivos</span></a>
+    <a href="/compartilhados" class:atual={atual('compartilhados')} aria-label="Compartilhados comigo" title="Compartilhados comigo"><Icone nome="compartilhar" /> <span class="lateral-rotulo">Compartilhados comigo</span></a>
+    <a href="/lixeira" class:atual={atual('lixeira')} aria-label="Lixeira" title="Lixeira"><Icone nome="lixeira" /> <span class="lateral-rotulo">Lixeira</span></a>
+    {/if}
   </nav>
 
   <main class="conteudo">

@@ -2,6 +2,8 @@
 
 ## Estado atual
 
+01/12/2026: lateral contextual em Configurações (Aparência, Dispositivos, Voltar aos arquivos); dispositivos usa /configuracoes/dispositivos, preservando /dispositivos como entrada compatível. Lateral de todo o Cloud inicia recolhida só com ícones, botão de três traços expande; rótulos acessíveis e títulos preservados. Mobile mantém faixa de ícones e expansão sobreposta. Check/build, 13 testes web e Chromium 1280/390/320 px aprovados (contexto, categoria ativa, reload, retorno, expansão e limites). Prévia nativa 3171 atualizada; sem deploy.
+
 01/12/2026: correção solicitada: Configurações deve sempre ser uma página/seção dedicada, como no Read, nunca modal. Cloud agora tem rota /configuracoes com Aparência e Dispositivos; engrenagem mantém posição entre Pesquisa e Avatar. Substitui o painel modal anterior. Check/build e Chromium (navegação, reload direto, histórico, persistência e mobile) aprovados. Prévia 3171 atualizada; sem deploy.
 
 01/12/2026: cabeçalho web agrupa Pesquisa → Configurações → Avatar à direita, sem margens automáticas separando os botões. Configurações abre painel próprio com visualização lista/grade persistida e gerenciamento de dispositivos. Check 0/0, build e Chromium 1280/390/320 px aprovados (ordem, proximidade, limites, persistência e Esc). Prévia 3171 atualizada; sem deploy.

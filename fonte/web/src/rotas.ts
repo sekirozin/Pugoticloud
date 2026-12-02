@@ -21,7 +21,7 @@ export function lerRota(pathname: string, search = ''): Rota {
     case 'lixeira': return { tela: 'lixeira' };
     case 'busca': return { tela: 'busca', q: qs.get('q') ?? '' };
     case 'dispositivos': return { tela: 'dispositivos' };
-    case 'configuracoes': return { tela: 'configuracoes' };
+    case 'configuracoes': return { tela: p[1] === 'dispositivos' ? 'dispositivos' : 'configuracoes' };
     case 'l': if (p[1]) return { tela: 'publico', token: d(p[1]), pasta: p[2] ? d(p[2]) : null }; break;
   }
   return { tela: 'pasta', id: null };
@@ -33,7 +33,7 @@ export function urlRota(r: Rota): string {
     case 'compartilhados': return '/compartilhados';
     case 'lixeira': return '/lixeira';
     case 'busca': return r.q ? `/busca?q=${e(r.q)}` : '/busca';
-    case 'dispositivos': return '/dispositivos';
+    case 'dispositivos': return '/configuracoes/dispositivos';
     case 'configuracoes': return '/configuracoes';
     case 'publico': return `/l/${e(r.token)}` + (r.pasta ? `/${e(r.pasta)}` : '');
   }
