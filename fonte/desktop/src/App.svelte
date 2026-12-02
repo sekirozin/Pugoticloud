@@ -5,7 +5,7 @@
   type Pasta = { id: string; nome: string };
   type Config = { servidor: string; perfil: { nome: string; login: string; raizId: string; avatar?: string | null; administrador?: boolean }; selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] } };
   type Login = { id: string; codigo: string; expiraEm: number; intervalo: number };
-  type Sync = { fase: string; item: string; bytes: number; total: number; ultima: number; atividade: string[]; erro: string | null; pausado: boolean; configurado: boolean };
+  type Sync = { fase: string; item: string; bytes: number; total: number; ultima: number; atividade: string[]; erro: string | null; pausado: boolean; configurado: boolean; feitos: number; itens: number };
   const FASES: Record<string, string> = { sincronizado: 'Sincronizado', sincronizando: 'Sincronizando', verificando: 'Verificando', enviando: 'Enviando', baixando: 'Baixando', pausado: 'Pausado', erro: 'Erro', parado: 'Parado' };
   let etapa = $state(1);
   let aba = $state<'status' | 'pastas' | 'atividade' | 'configuracoes'>('status');
@@ -165,7 +165,8 @@
           <div class="status-card" class:bad={sync?.fase === 'erro'}><div class="status-icon">{sync?.fase === 'erro' ? '!' : sync?.pausado ? 'Ⅱ' : ativo(sync) ? '↻' : '✓'}</div><div class="status-body">
             <strong>{sync?.fase === 'erro' ? 'Falha na sincronização' : sync?.pausado ? 'Sincronização pausada' : ativo(sync) ? `${faseNome(sync)}…` : 'Arquivos em dia'}</strong>
             {#if sync?.erro}<span class="sync-error">{sync.erro}</span>{:else if ativo(sync) && sync?.item}<span>{sync.item}</span>{/if}
-            {#if ativo(sync) && sync && sync.total > 0}<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax={sync.total} aria-valuenow={sync.bytes}><i style:width={`${Math.min(100, sync.bytes / sync.total * 100)}%`}></i></div><span>{tamanho(sync.bytes)} de {tamanho(sync.total)}</span>{/if}
+            {#if ativo(sync) && sync && sync.itens > 0}<div class="progress" role="progressbar" aria-label="Itens conferidos" aria-valuemin="0" aria-valuemax={sync.itens} aria-valuenow={sync.feitos}><i style:width={`${Math.min(100, sync.feitos / sync.itens * 100)}%`}></i></div><span>{sync.feitos.toLocaleString('pt-BR')} de {sync.itens.toLocaleString('pt-BR')} itens{sync.total > 0 ? ` · arquivo atual: ${tamanho(sync.bytes)} de ${tamanho(sync.total)}` : ''}</span>
+            {:else if ativo(sync) && sync && sync.total > 0}<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax={sync.total} aria-valuenow={sync.bytes}><i style:width={`${Math.min(100, sync.bytes / sync.total * 100)}%`}></i></div><span>{tamanho(sync.bytes)} de {tamanho(sync.total)}</span>{/if}
             <span>Última sincronização: {quando(sync?.ultima ?? 0)}</span>
           </div></div>
           <div class="sync-actions"><button class="secondary" onclick={pausar} disabled={ocupado || !sync}>{sync?.pausado ? 'Retomar' : 'Pausar'}</button><button class="secondary" onclick={agoraSync} disabled={ocupado || !sync || sync.pausado}>Sincronizar agora</button></div>

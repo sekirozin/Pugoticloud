@@ -44,7 +44,9 @@ struct Pendente { envio: String, assinatura: String, concluir: bool }
 struct Local { pasta: bool, conteudo: Option<Conteudo> }
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all="camelCase")]
-pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<String>, pub erro: Option<String> }
+pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<String>, pub erro: Option<String>,
+    /// Progresso do ciclo: itens conferidos e total (arquivos e pastas).
+    pub feitos: u64, pub itens: u64 }
 pub type Painel = Arc<Mutex<Status>>;
 /// Arquivo de log da Atividade (definido pelo app; vazio nos testes). Gira em 5 MiB, guardando um .1.
 pub static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -379,10 +381,12 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
         // pausa, pasta local) interrompem.
         // PARALELO arquivos por vez: a latência do servidor domina (3 chamadas por envio).
         let mut falhas=0usize;
+        if let Ok(mut s)=self.painel.lock(){s.itens=paths.len() as u64;s.feitos=0;}
         let rem=RefCell::new(remotos);
         {let (rem,locais_r,base_r)=(&rem,&locais,&base);
          let mut fila=stream::iter(paths.iter()).map(|p| async move {(p,self.reconciliar_arquivo(p,locais_r,rem,base_r).await)}).buffer_unordered(PARALELO);
          while let Some((p,r))=fila.next().await {continuar(&self.pausa)?;
+            if let Ok(mut s)=self.painel.lock(){s.feitos+=1;}
             if let Err(e)=r {
                 if erro_geral(&e) {return Err(e)}
                 falhas+=1; evento(&self.painel,format!("Falha em {p}: {e}"));

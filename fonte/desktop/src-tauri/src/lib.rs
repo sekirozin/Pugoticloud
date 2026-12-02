@@ -5,3 +5,4 @@ pub mod servidor;
 pub use desktop::run;
 
 pub mod sync;
+pub mod icones;
