@@ -77,6 +77,8 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
         }
     };
     let mut motor: Option<(String, Motor)> = None;
+    // Observador da pasta local: acorda o ciclo logo depois de uma alteração. Sem ele, o ciclo de 60 s cobre.
+    let mut _observador: Option<notify::RecommendedWatcher> = None;
     loop {
         let estado = app.state::<Estado>();
         let conexao = estado.conexao.lock().ok().and_then(|c| c.clone());
@@ -112,6 +114,10 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
                             estado.pausa.clone(),
                         )
                     });
+                _observador = None;
+                if aberto.is_ok() {
+                    _observador = observar(&app, std::path::Path::new(&sel.pasta_local));
+                }
                 match aberto {
                     Ok(m) => motor = Some((chave, m)),
                     Err(e) => fase(&estado.painel, "erro", Some(e)),
@@ -129,14 +135,42 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
             }
         } else {
             motor = None;
+            _observador = None;
             fase(&estado.painel, "parado", None);
         }
         match rx.recv_timeout(Duration::from_secs(60)) {
-            Ok(()) => while rx.try_recv().is_ok() {},
+            Ok(()) => {
+                // Junta a rajada de eventos de um salvamento ou cópia num ciclo só.
+                std::thread::sleep(Duration::from_secs(3));
+                while rx.try_recv().is_ok() {}
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Observa a pasta local recursivamente e manda um gatilho ao laço. Ignora os arquivos internos
+/// (.pugoticloud-*: temporários de download, lixeira local, marcador da raiz).
+fn observar(app: &AppHandle, pasta: &std::path::Path) -> Option<notify::RecommendedWatcher> {
+    use notify::{EventKind, RecursiveMode, Watcher};
+    let tx = app.state::<Estado>().gatilho.lock().ok()?.clone()?;
+    let mut w = notify::recommended_watcher(move |r: notify::Result<notify::Event>| {
+        let Ok(ev) = r else { return };
+        if matches!(ev.kind, EventKind::Access(_)) {
+            return;
+        }
+        let interno = |p: &std::path::PathBuf| {
+            p.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".pugoticloud-"))
+        };
+        if ev.paths.iter().all(interno) {
+            return;
+        }
+        let _ = tx.send(());
+    })
+    .ok()?;
+    w.watch(pasta, RecursiveMode::Recursive).ok()?;
+    Some(w)
 }
 
 fn mostrar(app: &AppHandle) {

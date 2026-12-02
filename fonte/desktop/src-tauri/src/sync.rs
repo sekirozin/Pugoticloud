@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, BTreeSet}, fs::{self, File}, io::{Read, Write, Seek, SeekFrom}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, fs::{self, File}, io::{Read, Write, Seek, SeekFrom}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
 use unicode_normalization::UnicodeNormalization;
 
 const BLOCO: usize = 4 * 1024 * 1024;
@@ -18,7 +18,9 @@ fn hash(b: &[u8]) -> String { format!("{:x}", Sha256::digest(b)) }
 #[serde(rename_all="camelCase")]
 pub struct No { pub id: String, pub pai_id: Option<String>, pub nome: String, pub tipo: String, pub tamanho: u64, pub versao_id: Option<String>,
     /// sha256 da versão atual como o servidor calcula (hash dos hashes dos blocos); só vem no inventário.
-    #[serde(default, skip_serializing_if="Option::is_none")] pub sha256: Option<String> }
+    #[serde(default, skip_serializing_if="Option::is_none")] pub sha256: Option<String>,
+    /// Só vem no feed de mudanças: item foi para a lixeira.
+    #[serde(default, skip_serializing_if="Option::is_none")] pub excluido_em: Option<Value> }
 // Igualdade do estado remoto ignora o sha256 (a resposta de envio não o traz; o inventário traz).
 impl PartialEq for No { fn eq(&self, o: &Self) -> bool { self.id==o.id && self.pai_id==o.pai_id && self.nome==o.nome && self.tipo==o.tipo && self.tamanho==o.tamanho && self.versao_id==o.versao_id } }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -86,42 +88,30 @@ fn confere_manifesto(path: &Path, c: &Conteudo) -> R<bool> {
     if f.metadata().map_err(err)?.len()!=c.tamanho{return Ok(false)}
     for b in &c.blocos {if b.tamanho>8*1024*1024{return Err("Bloco remoto inválido".into())}let mut dados=vec![0;b.tamanho];if f.read_exact(&mut dados).is_err()||hash(&dados)!=b.sha256{return Ok(false)}}Ok(true)
 }
-fn varrer(raiz: &Path, pausa: &AtomicBool, painel: &Painel) -> R<(BTreeMap<String,Local>,BTreeSet<String>)> {
-    let mut itens=BTreeMap::new(); let mut ignorados=BTreeSet::new();let mut fila=vec![String::new()];
-    while let Some(rel)=fila.pop() {
-        continuar(pausa)?;
-        let p=caminho_seguro(raiz,&rel)?;
-        let mut nomes=BTreeSet::new();
-        for e in fs::read_dir(&p).map_err(|e|format!("Não foi possível ler {}: {e}",p.display()))? {
-            let e=e.map_err(err)?;let nome=e.file_name().into_string().map_err(|_|"Nome não Unicode")?;
-            if interno(&nome) {continue}
-            let r=if rel.is_empty(){nome.clone()}else{format!("{rel}/{nome}")};
-            if !nome_valido(&nome) || caminho_seguro(raiz,&r).is_err() {
-                ignorados.insert(r.clone());evento(painel,format!("Ignorado (nome ou link incompatível): {r}"));continue;
-            }
-            if !nomes.insert(nome.to_lowercase()) {return Err(format!("Nomes diferem apenas por maiúsculas em {}",p.display()));}
-            let t=e.file_type().map_err(err)?;
-            if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None});fila.push(r);}
-            else if t.is_file() {progresso(painel,"verificando",&r,0,0);let c=ler_conteudo(&e.path(),pausa)?;itens.insert(r,Local{pasta:false,conteudo:Some(c)});}
-            else {ignorados.insert(r.clone());evento(painel,format!("Item especial ignorado: {r}"));}
-        }
-    }
-    Ok((itens,ignorados))
+/// Marca barata de "não mudou": tamanho, mtime e, no Unix, ctime/inode/dispositivo. None quando o arquivo
+/// foi tocado há menos de 2 s (granularidade do relógio): nesse caso relê sem guardar no cache.
+fn marca(m: &fs::Metadata) -> Option<String> {
+    let ns=|t:SystemTime|t.duration_since(UNIX_EPOCH).ok().map(|d|d.as_nanos());
+    let mtime=ns(m.modified().ok()?)?;
+    let agora_ns=ns(SystemTime::now())?;
+    if agora_ns.saturating_sub(mtime) < 2_000_000_000 { return None; }
+    #[cfg(unix)] { use std::os::unix::fs::MetadataExt; Some(format!("{}:{mtime}:{}.{}:{}:{}",m.len(),m.ctime(),m.ctime_nsec(),m.ino(),m.dev())) }
+    #[cfg(not(unix))] { Some(format!("{}:{mtime}",m.len())) }
 }
 
-pub struct Motor { db: Connection, raiz: PathBuf, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
+pub struct Motor { db: Connection, raiz: PathBuf, avisados: Mutex<BTreeSet<String>>, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
 impl Motor {
     pub fn abrir(db_path: &Path, raiz: &Path, servidor: Servidor, token: String, raiz_id: String, selecionadas: Vec<String>, painel: Painel, pausa: Arc<AtomicBool>) -> R<Self> {
         if !raiz.is_dir() || fs::symlink_metadata(raiz).map_err(err)?.file_type().is_symlink() {return Err("Pasta local ausente ou inválida; sincronização suspensa".into());}
         let db=Connection::open(db_path).map_err(err)?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS base(path TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS pendente(path TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS downloads(path TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS meta(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);").map_err(err)?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; CREATE TABLE IF NOT EXISTS cache_local(path TEXT PRIMARY KEY, marca TEXT NOT NULL, conteudo TEXT NOT NULL); CREATE TABLE IF NOT EXISTS remoto(id TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS base(path TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS pendente(path TEXT PRIMARY KEY, dados TEXT NOT NULL); CREATE TABLE IF NOT EXISTS downloads(path TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS meta(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);").map_err(err)?;
         let marker=raiz.join(".pugoticloud-raiz");
         let id:Option<String>=db.query_row("SELECT valor FROM meta WHERE chave='raiz'",[],|r|r.get(0)).optional().map_err(err)?;
         match id {Some(id)=>{if fs::read_to_string(&marker).ok().as_deref()!=Some(&id){return Err("Pasta local trocada ou disco desconectado. Nenhuma exclusão foi propagada".into());}},None=>{
             let id=if marker.is_file(){fs::read_to_string(&marker).map_err(err)?}else{let id=uuid::Uuid::new_v4().to_string();let mut f=File::options().write(true).create_new(true).open(&marker).map_err(err)?;f.write_all(id.as_bytes()).map_err(err)?;f.sync_all().map_err(err)?;id};
             db.execute("INSERT INTO meta VALUES('raiz',?)",[id]).map_err(err)?;
         }}
-        Ok(Self{db,raiz:raiz.to_path_buf(),servidor,token,raiz_id,selecionadas,painel,pausa})
+        Ok(Self{db,raiz:raiz.to_path_buf(),avisados:Mutex::new(BTreeSet::new()),servidor,token,raiz_id,selecionadas,painel,pausa})
     }
     fn base(&self) -> R<BTreeMap<String,Base>> {
         let mut stmt=self.db.prepare("SELECT path,dados FROM base").map_err(err)?;
@@ -130,24 +120,130 @@ impl Motor {
     }
     fn gravar(&self,path:&str,n:&No,assinatura:String)->R<()> {self.db.execute("INSERT OR REPLACE INTO base VALUES(?,?)",params![path,serde_json::to_string(&Base{remoto:n.clone(),assinatura}).map_err(err)?]).map_err(err)?;self.db.execute("DELETE FROM pendente WHERE path=?",[path]).map_err(err)?;Ok(())}
     fn esquecer(&self,path:&str)->R<()> {self.db.execute("DELETE FROM base WHERE path=?",[path]).map_err(err)?;Ok(())}
-    async fn inventario(&self)->R<BTreeMap<String,No>> {
+    /// Avisa na Atividade só uma vez por execução (o ciclo roda a cada minuto).
+    fn avisar(&self,texto:String){if self.avisados.lock().map(|mut a|a.insert(texto.clone())).unwrap_or(false){evento(&self.painel,texto)}}
+    fn meta(&self,chave:&str)->R<Option<String>>{self.db.query_row("SELECT valor FROM meta WHERE chave=?",[chave],|r|r.get(0)).optional().map_err(err)}
+    async fn inventario_completo(&self)->R<(BTreeMap<String,No>,u64)> {
         let mut nos=BTreeMap::<String,No>::new();let mut apos=String::new();let mut seq=None;let mut paginas=BTreeSet::new();
         loop {continuar(&self.pausa)?;let url=format!("/api/desktop/inventario?apos={apos}{}",seq.map(|s:u64|format!("&seq={s}")).unwrap_or_default());
             let r:Value=self.servidor.api(Method::GET,&url,Some(&self.token),None).await?;
             seq=Some(r["seq"].as_u64().ok_or("Inventário inválido")?);
             let itens:Vec<No>=serde_json::from_value(r["itens"].clone()).map_err(err)?;
+            progresso(&self.painel,"verificando","Lista da nuvem",nos.len() as u64,0);
             for n in itens {uuid::Uuid::parse_str(&n.id).map_err(err)?;nos.insert(n.id.clone(),n);}
             match r["proximo"].as_str(){Some(p)=>{uuid::Uuid::parse_str(p).map_err(err)?;if !paginas.insert(p.to_string()){return Err("Paginação repetida".into())}apos=p.into();},None=>break}
         }
-        let mut out=BTreeMap::new();let mut nomes=BTreeSet::new();
-        for n in nos.values() {if n.id==self.raiz_id{continue}let mut partes=vec![];let mut atual=n;let mut vistos=BTreeSet::new();
-            while atual.id!=self.raiz_id {if !vistos.insert(atual.id.clone()) {return Err("Ciclo no inventário".into())}
-                if !nome_valido(&atual.nome) || interno(&atual.nome){return Err(format!("Nome remoto incompatível: {}",atual.nome))}partes.push(atual.nome.clone());
-                atual=nos.get(atual.pai_id.as_ref().ok_or("Inventário sem raiz")?).ok_or("Inventário incompleto")?;
+        Ok((nos,seq.unwrap_or(0)))
+    }
+    /// Estado remoto por id, guardado no banco local e atualizado pelo feed /api/mudancas. O inventário
+    /// completo só roda na primeira vez, a cada 6 h, quando o cursor volta (servidor restaurado) ou quando
+    /// uma pasta é restaurada da lixeira (o feed só registra a pasta, não os filhos).
+    async fn remotos(&self)->R<(BTreeMap<String,No>,BTreeSet<String>)> {
+        let seq:Option<u64>=self.meta("seq")?.and_then(|s|s.parse().ok());
+        let quando:u64=self.meta("inventario_em")?.and_then(|s|s.parse().ok()).unwrap_or(0);
+        let mut nos:BTreeMap<String,No>=BTreeMap::new();
+        let mut completo=seq.is_none()||agora().saturating_sub(quando)>6*3600;
+        if let (false,Some(mut desde))=(completo,seq) {
+            let mut stmt=self.db.prepare("SELECT dados FROM remoto").map_err(err)?;
+            for d in stmt.query_map([],|r|r.get::<_,String>(0)).map_err(err)? {let n:No=serde_json::from_str(&d.map_err(err)?).map_err(err)?;nos.insert(n.id.clone(),n);}
+            drop(stmt);
+            loop {continuar(&self.pausa)?;
+                let r:Value=self.servidor.api(Method::GET,&format!("/api/mudancas?desde={desde}"),Some(&self.token),None).await?;
+                let novo=r["seq"].as_u64().ok_or("Feed de mudanças inválido")?;
+                if novo<desde {completo=true;break}
+                let lista=r["mudancas"].as_array().cloned().unwrap_or_default();
+                if lista.is_empty() {break}
+                let tx=self.db.unchecked_transaction().map_err(err)?;
+                for m in lista {
+                    let id=m["id"].as_str().ok_or("Mudança sem id")?.to_string();
+                    let no:Option<No>=if m["no"].is_null(){None}else{Some(serde_json::from_value(m["no"].clone()).map_err(err)?)};
+                    match no {
+                        Some(n) if n.excluido_em.as_ref().is_none_or(|v|v.is_null()) => {
+                            if m["op"]=="restaurado"&&n.tipo=="pasta" {completo=true}
+                            tx.execute("INSERT OR REPLACE INTO remoto VALUES(?,?)",params![id,serde_json::to_string(&n).map_err(err)?]).map_err(err)?;nos.insert(id,n);
+                        }
+                        _ => {tx.execute("DELETE FROM remoto WHERE id=?",[&id]).map_err(err)?;nos.remove(&id);}
+                    }
+                }
+                tx.execute("INSERT OR REPLACE INTO meta VALUES('seq',?)",[novo.to_string()]).map_err(err)?;tx.commit().map_err(err)?;
+                if completo||novo==desde {break}
+                desde=novo;
             }
-            partes.reverse();let path=partes.join("/");if !nomes.insert(path.to_lowercase()){return Err("Colisão de nomes remotos".into())}out.insert(path,n.clone());
         }
-        Ok(out)
+        if completo {
+            let (todos,s)=self.inventario_completo().await?;
+            let tx=self.db.unchecked_transaction().map_err(err)?;tx.execute("DELETE FROM remoto",[]).map_err(err)?;
+            {let mut ins=tx.prepare("INSERT INTO remoto VALUES(?,?)").map_err(err)?;for n in todos.values(){ins.execute(params![n.id,serde_json::to_string(n).map_err(err)?]).map_err(err)?;}}
+            tx.execute("INSERT OR REPLACE INTO meta VALUES('seq',?)",[s.to_string()]).map_err(err)?;tx.execute("INSERT OR REPLACE INTO meta VALUES('inventario_em',?)",[agora().to_string()]).map_err(err)?;tx.commit().map_err(err)?;
+            nos=todos;
+        }
+        Ok(self.caminhos(&nos))
+    }
+    /// Caminho de cada nó. Nome incompatível ignora a subárvore (com aviso), órfãos (pai na lixeira) somem e
+    /// nomes que só diferem por maiúsculas ficam de fora dos dois lados, sem interromper o resto.
+    fn caminhos(&self,nos:&BTreeMap<String,No>)->(BTreeMap<String,No>,BTreeSet<String>) {
+        let mut out=BTreeMap::new();let mut ignorados=BTreeSet::new();let mut chaves:HashMap<String,String>=HashMap::new();
+        'nos: for n in nos.values() {if n.id==self.raiz_id{continue}let mut partes=vec![];let mut atual=n;let mut vistos=HashSet::new();
+            while atual.id!=self.raiz_id {
+                if !vistos.insert(atual.id.as_str()) {self.avisar(format!("Ciclo de pastas na nuvem ignorado: {}",n.nome));continue 'nos}
+                partes.push(atual.nome.as_str());
+                match atual.pai_id.as_ref().and_then(|p|nos.get(p)) {Some(p)=>atual=p,None=>continue 'nos}
+            }
+            partes.reverse();
+            if let Some(i)=partes.iter().position(|x|!nome_valido(x)||interno(x)) {
+                let p=partes[..=i].join("/");if i+1==partes.len(){self.avisar(format!("Ignorado na nuvem (nome incompatível com o PC): {p}"));}ignorados.insert(p);continue;
+            }
+            let path=partes.join("/");
+            if let Some(outro)=chaves.insert(path.to_lowercase(),path.clone()) {
+                self.avisar(format!("Ignorados na nuvem (nomes diferem só por maiúsculas): {outro} e {path}"));ignorados.insert(outro.clone());ignorados.insert(path.clone());out.remove(&outro);continue;
+            }
+            if !ignorados.contains(&path) {out.insert(path,n.clone());}
+        }
+        (out,ignorados)
+    }
+    /// Varredura local. Arquivos com a mesma marca (tamanho, datas, inode) reaproveitam o hash guardado;
+    /// só os novos ou alterados são lidos. Arquivo ilegível ou mudando é pulado neste ciclo.
+    fn varrer(&self)->R<(BTreeMap<String,Local>,BTreeSet<String>)> {
+        let mut cache:HashMap<String,(String,String)>=HashMap::new();
+        {let mut st=self.db.prepare("SELECT path,marca,conteudo FROM cache_local").map_err(err)?;
+         for r in st.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(err)? {let (p,m,c)=r.map_err(err)?;cache.insert(p,(m,c));}}
+        let mut itens=BTreeMap::new(); let mut ignorados=BTreeSet::new();let mut fila=vec![String::new()];
+        let mut novos:Vec<(String,String,String)>=vec![];let mut vistos:HashSet<String>=HashSet::new();let mut lidos=0u64;
+        while let Some(rel)=fila.pop() {
+            continuar(&self.pausa)?;
+            let p=caminho_seguro(&self.raiz,&rel)?;
+            let mut nomes=BTreeSet::new();
+            for e in fs::read_dir(&p).map_err(|e|format!("Não foi possível ler {}: {e}",p.display()))? {
+                let e=e.map_err(err)?;
+                let Ok(nome)=e.file_name().into_string() else {self.avisar(format!("Ignorado (nome não Unicode) em {}",if rel.is_empty(){"raiz"}else{&rel}));continue};
+                if interno(&nome) {continue}
+                let r=if rel.is_empty(){nome.clone()}else{format!("{rel}/{nome}")};
+                if !nome_valido(&nome) || caminho_seguro(&self.raiz,&r).is_err() {
+                    ignorados.insert(r.clone());self.avisar(format!("Ignorado (nome ou link incompatível): {r}"));continue;
+                }
+                if !nomes.insert(nome.to_lowercase()) {ignorados.insert(r.clone());self.avisar(format!("Ignorado (nome difere só por maiúsculas de outro item): {r}"));continue;}
+                let t=e.file_type().map_err(err)?;
+                if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None});fila.push(r);}
+                else if t.is_file() {
+                    let m=e.metadata().ok().and_then(|m|marca(&m));
+                    let guardado=match (&m,cache.get(&r)) {(Some(m),Some((mc,c))) if m==mc=>serde_json::from_str::<Conteudo>(c).ok(),_=>None};
+                    let c=match guardado {Some(c)=>c,None=>{
+                        progresso(&self.painel,"verificando",&r,lidos,0);
+                        match ler_conteudo(&e.path(),&self.pausa) {
+                            Ok(c)=>{lidos+=1;if let Some(m)=m {novos.push((r.clone(),m,serde_json::to_string(&c).map_err(err)?));}c}
+                            Err(x)=>{if erro_geral(&x){return Err(x)}ignorados.insert(r.clone());evento(&self.painel,format!("Pulado neste ciclo: {r}: {x}"));continue}
+                        }
+                    }};
+                    vistos.insert(r.clone());itens.insert(r,Local{pasta:false,conteudo:Some(c)});
+                }
+                else {ignorados.insert(r.clone());self.avisar(format!("Item especial ignorado: {r}"));}
+            }
+        }
+        let tx=self.db.unchecked_transaction().map_err(err)?;
+        {let mut ins=tx.prepare("INSERT OR REPLACE INTO cache_local VALUES(?,?,?)").map_err(err)?;for (p,m,c) in &novos {ins.execute(params![p,m,c]).map_err(err)?;}
+         let mut del=tx.prepare("DELETE FROM cache_local WHERE path=?").map_err(err)?;for p in cache.keys().filter(|p|!vistos.contains(*p)) {del.execute([p]).map_err(err)?;}}
+        tx.commit().map_err(err)?;
+        Ok((itens,ignorados))
     }
     async fn manifesto(&self,n:&No)->R<Conteudo> {
         let v=n.versao_id.as_ref().ok_or("Arquivo sem versão")?;uuid::Uuid::parse_str(v).map_err(err)?;
@@ -228,6 +324,8 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
             }
             match (local,remoto) {
                 (Some(l),Some(n))=>{let c=l.conteudo.as_ref().unwrap();
+                    // Nada mudou dos dois lados desde a última sincronização.
+                    if b.is_some_and(|b|b.remoto==n&&b.assinatura==c.assinatura()) {return Ok(());}
                     // Igual ao da nuvem (sha256 do inventário): registra sem pedir o manifesto.
                     if n.sha256.as_deref()==Some(c.sha_servidor().as_str()) {self.gravar(p,&n,c.assinatura())?;return Ok(());}
                     let remote_c=self.manifesto(&n).await?;
@@ -254,10 +352,10 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
         let descoberta:Value=self.servidor.api(Method::GET,"/api/desktop/config",None,None).await?;
         if descoberta["sincronizacao"]!=1 {return Err("Este servidor ainda precisa da atualização de sincronização desktop".into())}
         progresso(&self.painel,"verificando","Inventário",0,0);
-        let mut remotos=self.inventario().await?;
+        let (mut remotos,ignorados_remotos)=self.remotos().await?;
         let prefixos:Vec<String>=if self.selecionadas.contains(&self.raiz_id){vec![String::new()]}else{self.selecionadas.iter().map(|id|remotos.iter().find(|(_,n)|&n.id==id).map(|(p,_)|p.clone()).ok_or_else(||"Pasta selecionada ausente na nuvem; confira a seleção".to_string())).collect::<R<_>>()?};
         let escolhido=|p:&str|prefixos.iter().any(|x|x.is_empty()||p==x||p.starts_with(&format!("{x}/")));
-        let (locais,ignorados)=varrer(&self.raiz,&self.pausa,&self.painel)?;let base=self.base()?;
+        let (locais,mut ignorados)=self.varrer()?;ignorados.extend(ignorados_remotos);let base=self.base()?;
         let seguro=|p:&str|escolhido(p)&&!ignorados.iter().any(|x|p==x||p.starts_with(&format!("{x}/")));
         let paths:BTreeSet<String>=remotos.keys().chain(locais.keys()).chain(base.keys()).filter(|p|seguro(p)).cloned().collect();
         // Arquivos primeiro. Pastas vazias são reconciliadas depois, de baixo para cima.
@@ -275,7 +373,7 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
         let mut dirs:Vec<_>=paths.iter().filter(|p|locais.get(*p).is_some_and(|l|l.pasta)||remotos.get(*p).is_some_and(|n|n.tipo=="pasta")||base.get(*p).is_some_and(|b|b.remoto.tipo=="pasta")).cloned().collect();dirs.sort_by_key(|p|std::cmp::Reverse(p.split('/').count()));
         for p in dirs {continuar(&self.pausa)?;let dst=caminho_seguro(&self.raiz,&p)?;let n=remotos.get(&p);let b=base.get(&p);
             match (dst.is_dir(),n) {
-                (true,Some(n))=>self.gravar(&p,n,String::new())?,
+                (true,Some(n))=>if b.is_none_or(|b|b.remoto!=*n) {self.gravar(&p,n,String::new())?},
                 (false,Some(n))=>{if b.is_some() {self.excluir_remoto(n).await?;self.esquecer(&p)?;}else{fs::create_dir_all(&dst).map_err(err)?;self.gravar(&p,n,String::new())?;}},
                 (true,None)=>{if b.is_some() && fs::read_dir(&dst).map_err(err)?.next().is_none(){self.guardar_local(&p)?;self.esquecer(&p)?;}},
                 (false,None)=>self.esquecer(&p)?,
@@ -294,7 +392,37 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
         assert_eq!(c.sha_servidor(),hash(format!("{}{}","ab".repeat(32),"cd".repeat(32)).as_bytes()));
     }
     #[test] fn erros_gerais_param_o_ciclo(){assert!(erro_geral("HTTP 503 Service Unavailable"));assert!(erro_geral("Sincronização pausada"));assert!(!erro_geral("Outro cliente criou x; a cópia foi preservada na nuvem"));assert!(!erro_geral("Nome incompatível: x"));}
-    #[test] fn igualdade_ignora_sha(){let a=No{id:"1".into(),pai_id:None,nome:"a".into(),tipo:"arquivo".into(),tamanho:1,versao_id:Some("v".into()),sha256:None};let mut b=a.clone();b.sha256=Some("x".into());assert_eq!(a,b);}
+    #[test] fn igualdade_ignora_sha(){let a=No{id:"1".into(),pai_id:None,nome:"a".into(),tipo:"arquivo".into(),tamanho:1,versao_id:Some("v".into()),sha256:None,excluido_em:None};let mut b=a.clone();b.sha256=Some("x".into());assert_eq!(a,b);}
     #[test] fn nomes_nao_escapam_ou_colidem_com_windows(){for n in ["..","a/b","a\\b","CON.txt","lpt1","a:","x.","x "]{assert!(!nome_valido(n),"{n}")}assert!(nome_valido("Relatório 2026.pdf"));}
     #[test] fn raiz_substituida_interrompe_sem_excluir(){let dir=tempfile::tempdir().unwrap();let raiz=dir.path().join("arquivos");fs::create_dir(&raiz).unwrap();let db=dir.path().join("s.db");let abrir=||Motor::abrir(&db,&raiz,Servidor::novo("http://localhost:3170").unwrap(),"fake".into(),"root".into(),vec!["root".into()],Arc::new(Mutex::new(Status::default())),Arc::new(AtomicBool::new(false)));drop(abrir().unwrap());fs::remove_file(raiz.join(".pugoticloud-raiz")).unwrap();assert!(abrir().is_err());}
+    fn motor_teste(dir:&Path)->Motor{let raiz=dir.join("arquivos");fs::create_dir_all(&raiz).unwrap();Motor::abrir(&dir.join("s.db"),&raiz,Servidor::novo("http://localhost:3170").unwrap(),"fake".into(),"raiz".into(),vec!["raiz".into()],Arc::new(Mutex::new(Status::default())),Arc::new(AtomicBool::new(false))).unwrap()}
+    fn envelhecer(p:&Path,s:u64){File::options().write(true).open(p).unwrap().set_modified(SystemTime::now()-std::time::Duration::from_secs(s)).unwrap();}
+    #[test] fn cache_evita_reler_arquivo_sem_mudanca(){
+        let dir=tempfile::tempdir().unwrap();let m=motor_teste(dir.path());let f=dir.path().join("arquivos/a.txt");
+        fs::write(&f,"um").unwrap();envelhecer(&f,10);
+        let (l,_)=m.varrer().unwrap();assert_eq!(l["a.txt"].conteudo.as_ref().unwrap().tamanho,2);
+        // Troca o conteúdo guardado: se a segunda varredura usa o cache, devolve o valor falso.
+        let falso=Conteudo{blocos:vec![],tamanho:999};m.db.execute("UPDATE cache_local SET conteudo=?",[serde_json::to_string(&falso).unwrap()]).unwrap();
+        assert_eq!(m.varrer().unwrap().0["a.txt"].conteudo.as_ref().unwrap().tamanho,999);
+        // Alterou (tamanho e data): relê.
+        fs::write(&f,"outro").unwrap();envelhecer(&f,5);assert_eq!(m.varrer().unwrap().0["a.txt"].conteudo.as_ref().unwrap().tamanho,5);
+        // Recém-alterado (< 2 s): lido mas não guardado.
+        let g=dir.path().join("arquivos/b.txt");fs::write(&g,"x").unwrap();m.varrer().unwrap();
+        assert_eq!(m.db.query_row("SELECT COUNT(*) FROM cache_local WHERE path='b.txt'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+        // Apagado: sai do cache.
+        fs::remove_file(&f).unwrap();m.varrer().unwrap();assert_eq!(m.db.query_row("SELECT COUNT(*) FROM cache_local",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    }
+    #[test] fn nomes_locais_problematicos_nao_param_a_varredura(){
+        let dir=tempfile::tempdir().unwrap();let m=motor_teste(dir.path());let r=dir.path().join("arquivos");
+        fs::write(r.join("ok.txt"),"1").unwrap();fs::write(r.join(" espaco"),"2").unwrap();fs::write(r.join("Caixa.txt"),"3").unwrap();fs::write(r.join("caixa.TXT"),"4").unwrap();
+        let (l,ign)=m.varrer().unwrap();assert!(l.contains_key("ok.txt"));assert!(ign.contains(" espaco"));assert_eq!(l.keys().filter(|k|k.to_lowercase()=="caixa.txt").count(),1);assert!(ign.iter().any(|k|k.to_lowercase()=="caixa.txt"));
+    }
+    #[test] fn caminhos_remotos_toleram_nomes_orfaos_e_maiusculas(){
+        let dir=tempfile::tempdir().unwrap();let m=motor_teste(dir.path());
+        let no=|id:&str,pai:&str,nome:&str,tipo:&str|No{id:id.into(),pai_id:Some(pai.into()),nome:nome.into(),tipo:tipo.into(),tamanho:0,versao_id:None,sha256:None,excluido_em:None};
+        let mut nos=BTreeMap::new();for n in [no("raiz","",".","pasta"),no("p","raiz","Pasta","pasta"),no("f","p","a.txt","arquivo"),no("ruim","raiz","CON","pasta"),no("filho","ruim","x.txt","arquivo"),no("orfao","sumiu","y.txt","arquivo"),no("m1","raiz","Nota.md","arquivo"),no("m2","raiz","nota.MD","arquivo")]{nos.insert(n.id.clone(),n);}
+        let (c,ign)=m.caminhos(&nos);
+        assert!(c.contains_key("Pasta/a.txt"));assert!(!c.values().any(|n|n.id=="filho"||n.id=="orfao"||n.id=="m1"||n.id=="m2"));
+        assert!(ign.contains("CON"));assert!(ign.contains("Nota.md")&&ign.contains("nota.MD"));
+    }
 }

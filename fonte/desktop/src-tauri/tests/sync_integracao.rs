@@ -22,4 +22,8 @@ async fn dois_clientes_offline_conflito_exclusao_retomada_e_bytes(){
  let antes:Value=a.servidor.api(Method::GET,"/__test/versoes",None,None).await.unwrap();drop(a);let a=construir("a");a.ciclo().await.unwrap();let depois:Value=a.servidor.api(Method::GET,"/__test/versoes",None,None).await.unwrap();assert_eq!(antes,depois);b.ciclo().await.unwrap();assert_eq!(fs::read_to_string(pb.join("retomavel.txt")).unwrap(),"persistente");
  // Renomeação preserva os bytes no outro computador.
  fs::rename(pa.join("Documentos"),pa.join("Renomeada")).unwrap();a.ciclo().await.unwrap();b.ciclo().await.unwrap();assert_eq!(fs::read(pb.join("Renomeada/grande.bin")).unwrap(),dados);assert!(!pb.join("Documentos").exists());
+ // Pasta para a lixeira pela web e restaurada: o feed só registra a pasta; o cliente refaz o inventário e recupera os filhos.
+ let inv:Value=a.servidor.api(Method::GET,"/api/desktop/inventario",Some(token),None).await.unwrap();let pasta=inv["itens"].as_array().unwrap().iter().find(|n|n["nome"]=="Renomeada").unwrap()["id"].as_str().unwrap().to_string();
+ let _:Value=a.servidor.api(Method::POST,"/api/excluir",Some(token),Some(json!({"ids":[pasta]}))).await.unwrap();a.ciclo().await.unwrap();b.ciclo().await.unwrap();assert!(!pb.join("Renomeada/grande.bin").exists());assert!(!pa.join("Renomeada/grande.bin").exists());
+ let _:Value=a.servidor.api(Method::POST,"/api/lixeira/restaurar",Some(token),Some(json!({"ids":[pasta]}))).await.unwrap();a.ciclo().await.unwrap();b.ciclo().await.unwrap();assert_eq!(fs::read(pb.join("Renomeada/grande.bin")).unwrap(),dados);assert_eq!(fs::read(pa.join("Renomeada/grande.bin")).unwrap(),dados);
 }
