@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { iniciarCamadas } from './camadas.svelte.ts';
   import { app, iniciar, linkInterno } from './estado.svelte.ts';
   import { avisarErro } from './avisos.svelte.ts';
   import Login from './componentes/Login.svelte';
@@ -8,7 +9,7 @@
   import Avisos from './componentes/Avisos.svelte';
   import Dialogo from './componentes/Dialogo.svelte';
 
-  onMount(() => { iniciar().catch(avisarErro); });
+  onMount(() => { iniciarCamadas(); iniciar().catch(avisarErro); });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

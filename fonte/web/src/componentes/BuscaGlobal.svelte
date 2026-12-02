@@ -3,7 +3,8 @@
   import { Api, type No } from '../api.ts';
   import { navegar } from '../estado.svelte.ts';
   import { abrirPrevia } from '../acoes.ts';
-  import { mensagemErro } from '../avisos.svelte.ts';
+  import { avisos, mensagemErro } from '../avisos.svelte.ts';
+  import { ui } from '../ui.svelte.ts';
   import { bytes, genero } from '../formato.ts';
   import Icone from '../Icone.svelte';
 
@@ -84,7 +85,10 @@
         }
         return;
       }
-      const editavel = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+      // Com uma janela modal aberta (editor, mover, diálogo) o atalho é dela: no editor, Ctrl+Y é refazer.
+      if (ui.editor || ui.mover || avisos.dialogo) return;
+      // composedPath enxerga dentro do Shadow DOM do editor (e.target seria só o hospedeiro).
+      const editavel = e.composedPath().some((n) => n instanceof Element && n.matches('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
       if (!e.defaultPrevented && !editavel && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
         e.preventDefault(); e.stopImmediatePropagation(); void abrir();
       }

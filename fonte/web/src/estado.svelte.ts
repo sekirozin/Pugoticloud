@@ -22,7 +22,10 @@ export function navegar(r: Rota, substituir = false) {
   app.rota = r;
 }
 
-addEventListener('popstate', () => { app.rota = lerRota(location.pathname, location.search); });
+// Só troca a rota se a URL mudou: Voltar que apenas fecha uma janela (camadas.svelte.ts) fica na mesma URL.
+addEventListener('popstate', () => {
+  if (urlRota(app.rota) !== location.pathname + location.search) app.rota = lerRota(location.pathname, location.search);
+});
 
 /** Intercepta cliques em <a href="/..."> internos para navegar sem recarregar. */
 export function linkInterno(e: MouseEvent) {

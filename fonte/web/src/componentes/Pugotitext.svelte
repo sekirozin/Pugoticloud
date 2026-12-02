@@ -9,6 +9,7 @@
   import { bytes } from '../formato.ts';
   import { renderMarkdown, alternarCaixaMarkdown, progressoCaixas } from '../markdown.ts';
   import { lerTexto, linguagemDoNome, salvarTexto } from '../texto.ts';
+  import { aoFecharEditor } from '../camadas.svelte.ts';
   import { carregarEditor, montarNoShadow, type EditorNota, type ModuloEditor } from '../editor.ts';
   import Icone from '../Icone.svelte';
 
@@ -193,10 +194,13 @@
     }
   }
 
-  async function fechar() {
-    if (alterado && !(await confirmar('Descartar alterações?', `“${no.nome}” tem alterações que ainda não foram salvas.`, 'Descartar', true))) return;
+  async function fechar(): Promise<boolean> {
+    if (alterado && !(await confirmar('Descartar alterações?', `“${no.nome}” tem alterações que ainda não foram salvas.`, 'Descartar', true))) return false;
     ui.editor = null;
+    return true;
   }
+  // Botão Voltar do navegador/mouse fecha o editor por aqui (com a mesma confirmação).
+  aoFecharEditor(fechar);
 
   function tecla(e: KeyboardEvent) {
     if (avisos.dialogo) return;
@@ -207,7 +211,7 @@
   }
   const antesDeSair = (e: BeforeUnloadEvent) => { if (alterado) e.preventDefault(); };
 
-  onDestroy(() => { editor?.destruir(); editor = null; });
+  onDestroy(() => { aoFecharEditor(null); editor?.destruir(); editor = null; });
 
   const modos = $derived([
     ...(markdown ? [['interagir', 'Interagir', 'interagir'] as const] : []),
