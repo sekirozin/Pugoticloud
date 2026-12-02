@@ -158,7 +158,7 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 }
 .topo .marca-app { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1.05rem; color: var(--texto); width: 200px; }
 .topo .marca-app img { width: 28px; height: 28px; }
-.topo .usuario { margin-left: auto; position: relative; flex: none; }
+.topo .usuario { position: relative; flex: none; }
 .conta-gatilho { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; background: transparent; border-color: transparent; border-radius: 10px; }
 .conta-gatilho .nome { max-width: 160px; }
 .conta-gatilho[aria-expanded="true"] { background: var(--painel2); border-color: var(--borda); }
@@ -451,7 +451,7 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 .item.recortado { opacity: 0.5; }
 
 /* Pesquisa global: padrão Pugotilab, acionada pela lupa ou Ctrl+Y. */
-.topo .pesquisa-gatilho { margin-left: auto; flex: none; }
+.topo .pesquisa-gatilho { flex: none; }
 .pesquisa-modal { position: fixed; inset: 0; margin: 0; padding: clamp(56px, 9vh, 96px) 16px 24px; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; background: transparent; color: var(--texto); }
 .pesquisa-modal[open] { display: flex; justify-content: center; align-items: flex-start; }
 .pesquisa-modal::backdrop { background: rgb(0 0 0 / 78%); backdrop-filter: blur(5px); }
@@ -474,3 +474,9 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 .pesquisa-texto small, .pesquisa-limite { color: var(--suave); font-size: .82rem; }
 .pesquisa-limite { padding: 0 16px 12px; }
 @media (max-width: 640px) { .pesquisa-modal { padding: 12px; height: 100dvh; } }
+
+.acoes-topo { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+.configuracoes-modal { width: min(420px, calc(100vw - 24px)); padding: 20px; color: var(--texto); background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; box-shadow: var(--sombra); }
+.configuracoes-modal::backdrop { background: rgb(0 0 0 / 60%); }
+.configuracoes-modal .cabecalho { margin-bottom: 20px; }
+.configuracoes-modal .conta-item { margin-top: 16px; }

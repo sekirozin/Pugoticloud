@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // Ícones de traço (stroke = currentColor), desenhados em grade 24×24.
   const D = {
+    configuracoes: ['M10 3h4l.5 2.5 2 1.2 2.4-.8 2 3.4-1.9 1.7v2l1.9 1.7-2 3.4-2.4-.8-2 1.2L14 21h-4l-.5-2.5-2-1.2-2.4.8-2-3.4L5 13v-2L3.1 9.3l2-3.4 2.4.8 2-1.2z', 'M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0'],
     usuario: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2'],
     baixo: ['M6 9l6 6 6-6'],
     pasta: ['M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2h7.4A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z'],

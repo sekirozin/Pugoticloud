@@ -15,6 +15,7 @@
   import Menu from './Menu.svelte';
   import MenuUsuario from './MenuUsuario.svelte';
   import BuscaGlobal from './BuscaGlobal.svelte';
+  import Configuracoes from './Configuracoes.svelte';
   import { ui, TIPO_IDS } from '../ui.svelte.ts';
   import { moverPara } from '../acoes.ts';
 
@@ -51,9 +52,12 @@
   <header class="topo">
     <button class="icone menu-movel" title="Menu" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
     <a class="marca-app" href="/"><img src="/icone.svg" alt="" /><span>Pugoticloud</span></a>
-    <BuscaGlobal />
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
-    <MenuUsuario aoSair={pedirSair} />
+    <div class="acoes-topo">
+      <BuscaGlobal />
+      <Configuracoes />
+      <MenuUsuario aoSair={pedirSair} />
+    </div>
   </header>
 
   <nav class="lateral" class:aberta={menuAberto} aria-label="Navegação">

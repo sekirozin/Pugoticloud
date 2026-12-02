@@ -2,6 +2,8 @@
 
 ## Estado atual
 
+01/12/2026: cabeçalho web agrupa Pesquisa → Configurações → Avatar à direita, sem margens automáticas separando os botões. Configurações abre painel próprio com visualização lista/grade persistida e gerenciamento de dispositivos. Check 0/0, build e Chromium 1280/390/320 px aprovados (ordem, proximidade, limites, persistência e Esc). Prévia 3171 atualizada; sem deploy.
+
 01/12/2026: pesquisa web segue o padrão Pugotilab: lupa e Ctrl+Y (Cmd+Y), janela sobre a página com resultados ao digitar, abertura de pasta/prévia, Esc/clique fora e navegação por setas/Enter/Tab com foco contido. Atalho preserva refazer em campos editáveis. Debounce de 250 ms e descarte de respostas atrasadas; não muda a pasta enquanto pesquisa. Substitui o campo inline/atalhos anteriores. Check 0/0, build e Chromium desktop/mobile aprovados (incluindo corrida de respostas, vazio, foco e abertura de pasta com API simulada). Prévia nativa http://127.0.0.1:3171 atualizada e saudável; Docker indisponível nesta máquina. Sem deploy.
 
 01/12/2026: menu de conta web alinhado ao pedido do usuário: avatar/nome, Perfil e Logout em dropdown. Perfil abre o Auth com retorno para a página atual; logout mantém confirmação própria quando há envios. Fecha ao clicar fora ou usar Escape; setas e Tab funcionam. Check/build aprovados e verificação Chromium em desktop/mobile (390 px), incluindo fluxo de logout interceptado sem afetar a conta real. Prévia local em http://127.0.0.1:3171; sem publicação no Zima.
