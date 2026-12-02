@@ -30,7 +30,8 @@ export interface Bloco { sha256: string; tamanho: number }
 export interface Publico { raiz: No; podeEnviar: boolean; pasta?: string; caminho?: Caminho[]; itens?: No[]; proximo?: string | null }
 
 export class ErroApi extends Error {
-  constructor(mensagem: string, public status: number) { super(mensagem); }
+  status: number;
+  constructor(mensagem: string, status: number) { super(mensagem); this.status = status; }
 }
 
 export async function api<T>(metodo: string, url: string, corpo?: unknown, extra?: Record<string, string>): Promise<T> {

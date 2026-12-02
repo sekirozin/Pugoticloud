@@ -3,7 +3,7 @@
   import { Api, type Compartilhado, type No } from '../api.ts';
   import { app, navegar } from '../estado.svelte.ts';
   import { mensagemErro } from '../avisos.svelte.ts';
-  import { abrirPrevia, menuItem } from '../acoes.ts';
+  import { abrirArquivo, menuItem } from '../acoes.ts';
   import ListaItens from './ListaItens.svelte';
   import Icone from '../Icone.svelte';
 
@@ -22,7 +22,7 @@
   const dados = (no: No) => itens?.find((i) => i.id === no.id);
   function abrir(no: No) {
     if (no.tipo === 'pasta') navegar({ tela: 'pasta', id: no.id });
-    else abrirPrevia(itens ?? [], no);
+    else abrirArquivo(itens ?? [], no, dados(no)?.permissao === 'escrita');
   }
   const menu = (no: No) => menuItem(no, itens ?? [], { escrita: dados(no)?.permissao === 'escrita', dono: false, origem: null });
 </script>

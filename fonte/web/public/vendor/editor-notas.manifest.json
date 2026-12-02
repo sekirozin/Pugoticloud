@@ -1,0 +1,16 @@
+{
+  "nome": "Pugoti Editor",
+  "versao": "0.2.0-beta",
+  "api": 1,
+  "arquivo": "editor-notas.js",
+  "sha256": "bb8d9a5c2361bff4468fb0d3fb1be5fe56cd87a47db2e49d2bf67546a594d82c",
+  "bytes": 836983,
+  "gzipBytes": 292690,
+  "plugins": [
+    {
+      "id": "emmet",
+      "versao": "0.4.2",
+      "licenca": "MIT"
+    }
+  ]
+}

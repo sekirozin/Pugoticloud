@@ -43,6 +43,15 @@ As telas recarregam quando `app.versao` muda. Assim, alterações feitas em outr
 - **Imports:** com extensão `.ts`; tipos com `import { type X }` (`verbatimModuleSyntax`).
 - **Escape:** quem trata a tecla chama `preventDefault()`, e as camadas de baixo ignoram eventos com `defaultPrevented`. O diálogo fica por cima de mover/detalhes/prévia.
 
+## Pugotitext (arquivos de texto)
+
+Arquivos de texto e código (`.txt`, `.md`, `.py`, `.json`, `.sh`… e mime `text/*`, até 5 MiB) abrem no **Pugotitext**, a mesma janela de notas do Pugotitasks, com os modos **Interagir** (só Markdown: caixas `- [ ]` clicáveis que salvam na hora, barra "X de Y concluídas", seções recolhíveis pelo título, botão Copiar nos blocos de código), **Ler** (formatado; código com realce de sintaxe) e **Escrever** (editor CodeMirror, com "lado a lado"). "Novo arquivo" no cabeçalho da pasta cria um arquivo vazio: a extensão do nome escolhe a linguagem. Ctrl+S salva, Ctrl+Shift+V alterna Escrever/Interagir e Esc fecha (pede confirmação se houver alterações). Ajustes no rodapé: tema (Padrão, Pugoti Lima, Laranja, Vinho, Dracula), sugestões, modelos de código, Emmet e corretor, guardados no navegador.
+
+- **Salvar** usa o envio em blocos normal (`texto.ts`) com a versão-base do arquivo, então cada gravação vira uma versão nova (aba Versões). Se o arquivo mudou em outro lugar depois de aberto, o servidor grava como `nome (conflito Pugotitext AAAA-MM-DD).ext` e o editor passa a apontar para a cópia; nada é sobrescrito. Texto que não é UTF-8 válido não abre (para não estragar o arquivo).
+- **Editor:** `public/vendor/editor-notas.js` é o Pugoti Editor (API 1, pacote 0.2.0-beta) copiado de `Pugotitasks/public/vendor` (fonte em `Pugotitasks/tools/editor-notas`), conferido pelo SHA-256 do manifesto e carregado só ao abrir um arquivo (`editor.ts`). Para atualizar: copiar de novo os três arquivos e trocar `VERSAO` em `editor.ts`.
+- **CSP:** o CodeMirror injeta `<style>`, que `style-src 'self'` bloqueia. O editor é montado num Shadow DOM, onde ele usa folhas de estilo construídas (`adoptedStyleSheets`), permitidas pela CSP; as variáveis de tema atravessam a fronteira. Teste no Chromium sem nenhuma violação.
+- **Exceção ao "sem `{@html}`":** só no Pugotitext, para o HTML de `markdown.ts` (todo texto escapado, apenas tags fixas, links só http/https/mailto, cores como classe `.md-cor-*`) e para `realcarCodigo` do editor (código escapado em `<span class="tok-*">`). Testes em `test/markdown.test.ts`.
+
 ## Comportamentos
 
 - **Visual herdado da versão anterior em produção** (decisão de 01/12): cabeçalho da pasta com Nova pasta, Enviar (destaque), Pasta e alternância lista/grade (salva em `localStorage` `pcl-visao`, a mesma chave de antes). A lista não tem caixas de seleção e mostra as colunas Modificado e Tamanho, com datas relativas (`relativo()` em `formato.ts`: "agora", "há N minutos/horas", "ontem", "há N dias" e, a partir de uma semana, a data) e cores por tipo (pasta em laranja). A busca fica no topo, com lupa e dica `/`: busca enquanto se digita (250 ms), `/` ou Ctrl+K focam o campo e campo vazio volta para Meus arquivos. Tema (claro/escuro pelo sistema) e barra lateral são os da reescrita.
@@ -53,7 +62,7 @@ As telas recarregam quando `app.versao` muda. Assim, alterações feitas em outr
 
 ## Verificação feita em 01/12/2026
 
-`check` com 0 erros e 0 avisos, `build` ok, 13 testes do web e 14 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
+`check` com 0 erros e 0 avisos, `build` ok, 19 testes do web e 14 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
 
 - criar pastas, enviar 3 arquivos (um de 8,6 MB) e reenviar gerando versão;
 - prévia de texto e imagem com navegação por setas;

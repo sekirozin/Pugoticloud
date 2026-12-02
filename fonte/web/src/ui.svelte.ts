@@ -30,6 +30,8 @@ export const ui = $state({
   detalhes: null as { no: No; aba: Aba; dono: boolean } | null,
   mover: null as { ids: string[]; origem: string | null } | null,
   menu: null as { x: number; y: number; itens: ItemMenu[] } | null,
+  /** arquivo de texto aberto no Pugotitext */
+  editor: null as { no: No; somenteLeitura: boolean } | null,
   /** área de transferência interna (Ctrl+C / Ctrl+X → Ctrl+V) */
   transferencia: null as { ids: string[]; modo: 'copiar' | 'recortar'; origem: string | null } | null,
 });

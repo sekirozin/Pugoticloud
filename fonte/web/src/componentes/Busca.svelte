@@ -3,7 +3,7 @@
   import { Api, type No } from '../api.ts';
   import { app, navegar } from '../estado.svelte.ts';
   import { mensagemErro } from '../avisos.svelte.ts';
-  import { abrirPrevia, menuItem } from '../acoes.ts';
+  import { abrirArquivo, menuItem } from '../acoes.ts';
   import { plural } from '../formato.ts';
   import ListaItens from './ListaItens.svelte';
   import Icone from '../Icone.svelte';
@@ -32,7 +32,7 @@
 
   function abrir(no: No) {
     if (no.tipo === 'pasta') navegar({ tela: 'pasta', id: no.id });
-    else abrirPrevia(itens ?? [], no);
+    else abrirArquivo(itens ?? [], no, true);
   }
   const menu = (no: No) => [
     ...(no.paiId ? [{ rotulo: 'Abrir local', icone: 'pasta' as const, acao: () => navegar({ tela: 'pasta', id: no.paiId }) }] : []),

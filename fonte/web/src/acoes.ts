@@ -4,6 +4,7 @@ import { app, navegar } from './estado.svelte.ts';
 import { avisar, avisarErro, confirmar, perguntar } from './avisos.svelte.ts';
 import { nomeInvalido, plural } from './formato.ts';
 import { ui, type Aba, type ItemMenu } from './ui.svelte.ts';
+import { editavel, salvarTexto } from './texto.ts';
 
 export function recarregar() { app.versao++; }
 
@@ -68,6 +69,43 @@ export function abrirPrevia(lista: No[], no: No) {
   ui.previa = { itens, i, url: (n, inline) => urlConteudo(n.id, { inline }) };
 }
 
+// ---------- Pugotitext ----------
+
+export function abrirEditor(no: No, escrita: boolean) {
+  ui.editor = { no, somenteLeitura: !escrita };
+}
+
+/** Abre um arquivo: texto vai para o Pugotitext; o resto, para a prévia. */
+export function abrirArquivo(lista: No[], no: No, escrita: boolean) {
+  if (editavel(no)) abrirEditor(no, escrita);
+  else abrirPrevia(lista, no);
+}
+
+const sugestaoNome = (nomes: Set<string>) => {
+  for (let i = 1; ; i++) {
+    const n = i === 1 ? 'Novo documento.txt' : `Novo documento (${i}).txt`;
+    if (!nomes.has(n.toLowerCase())) return n;
+  }
+};
+
+/** Cria um arquivo de texto vazio (o nome define o tipo: .txt, .md, .py…) e abre no Pugotitext. */
+export async function novoArquivo(paiId: string, nomesNaPasta: string[]): Promise<No | null> {
+  const nomes = new Set(nomesNaPasta.map((n) => n.toLowerCase()));
+  const nome = await perguntar('Novo arquivo', {
+    valor: sugestaoNome(nomes),
+    rotulo: 'Nome com extensão (.txt, .md, .py, .json…)',
+    validar: (v) => nomeInvalido(v) ?? (nomes.has(v.trim().toLowerCase()) ? 'Já existe um item com esse nome nesta pasta' : null),
+  }, 'Criar');
+  if (nome === null) return null;
+  try {
+    const { no, conflito } = await salvarTexto({ paiId, nome, texto: '', exclusivo: true });
+    if (conflito) avisar(`Outro item com esse nome apareceu agora; o arquivo foi criado como “${no.nome}”.`, 'erro', 8000);
+    recarregar();
+    abrirEditor(no, true);
+    return no;
+  } catch (e) { avisarErro(e); return null; }
+}
+
 export function abrirDetalhes(no: No, aba: Aba = 'info', dono = true) {
   ui.detalhes = { no, aba, dono };
 }
@@ -113,6 +151,7 @@ export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boole
   const m: ItemMenu[] = [];
   if (no.tipo === 'pasta') m.push({ rotulo: 'Abrir', icone: 'pasta', acao: () => navegar({ tela: 'pasta', id: no.id }) });
   else {
+    if (editavel(no)) m.push({ rotulo: o.escrita ? 'Editar no Pugotitext' : 'Abrir no Pugotitext', icone: 'texto', acao: () => abrirEditor(no, o.escrita) });
     m.push({ rotulo: 'Visualizar', icone: 'info', acao: () => abrirPrevia(lista, no) });
     m.push({ rotulo: 'Baixar', icone: 'baixar', acao: () => baixar(no) });
   }
