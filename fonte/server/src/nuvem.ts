@@ -676,7 +676,11 @@ export class Nuvem extends EventEmitter {
     return transacao(this.db, () => {
       const atual = (this.q('SELECT COALESCE(MAX(seq), 0) AS seq FROM mudancas WHERE dono_id = ?').get(uid) as { seq: number }).seq;
       if (seq !== undefined && seq !== atual) throw new ErroNuvem(409, 'inventario_mudou', 'A nuvem mudou durante a leitura; tente novamente');
-      const itens = this.q(`SELECT ${CAMPOS_NO} FROM nos WHERE dono_id = ? AND excluido_em IS NULL AND id > ? ORDER BY id LIMIT 500`).all(uid, apos) as unknown as No[];
+      // sha256 da versão atual (hash da sequência de hashes dos blocos de 4 MiB): o desktop compara o
+      // arquivo local sem pedir o manifesto de cada um.
+      const campos = CAMPOS_NO.split(', ').map((c) => `n.${c}`).join(', ');
+      const itens = this.q(`SELECT ${campos}, v.sha256 AS conteudo_sha256 FROM nos n LEFT JOIN versoes v ON v.id = n.versao_id
+        WHERE n.dono_id = ? AND n.excluido_em IS NULL AND n.id > ? ORDER BY n.id LIMIT 500`).all(uid, apos) as unknown as Array<No & { conteudo_sha256: string | null }>;
       return { seq: atual, itens, proximo: itens.length === 500 ? itens.at(-1)!.id : null };
     });
   }

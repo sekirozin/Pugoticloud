@@ -14,14 +14,22 @@ fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn agora() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() }
 fn hash(b: &[u8]) -> String { format!("{:x}", Sha256::digest(b)) }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
-pub struct No { pub id: String, pub pai_id: Option<String>, pub nome: String, pub tipo: String, pub tamanho: u64, pub versao_id: Option<String> }
+pub struct No { pub id: String, pub pai_id: Option<String>, pub nome: String, pub tipo: String, pub tamanho: u64, pub versao_id: Option<String>,
+    /// sha256 da versão atual como o servidor calcula (hash dos hashes dos blocos); só vem no inventário.
+    #[serde(default, skip_serializing_if="Option::is_none")] pub sha256: Option<String> }
+// Igualdade do estado remoto ignora o sha256 (a resposta de envio não o traz; o inventário traz).
+impl PartialEq for No { fn eq(&self, o: &Self) -> bool { self.id==o.id && self.pai_id==o.pai_id && self.nome==o.nome && self.tipo==o.tipo && self.tamanho==o.tamanho && self.versao_id==o.versao_id } }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Bloco { pub sha256: String, pub tamanho: usize }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Conteudo { pub blocos: Vec<Bloco>, pub tamanho: u64 }
-impl Conteudo { fn assinatura(&self) -> String { hash(self.blocos.iter().map(|b| format!("{}:{};", b.sha256,b.tamanho)).collect::<String>().as_bytes()) } }
+impl Conteudo {
+    fn assinatura(&self) -> String { hash(self.blocos.iter().map(|b| format!("{}:{};", b.sha256,b.tamanho)).collect::<String>().as_bytes()) }
+    /// Mesmo cálculo do servidor (sha256 da concatenação dos hashes dos blocos de 4 MiB).
+    fn sha_servidor(&self) -> String { hash(self.blocos.iter().map(|b| b.sha256.as_str()).collect::<String>().as_bytes()) }
+}
 #[derive(Clone, Serialize, Deserialize)]
 struct Base { remoto: No, assinatura: String }
 #[derive(Clone, Serialize, Deserialize)]
@@ -36,9 +44,14 @@ fn evento(p: &Painel, texto: String) { if let Ok(mut s)=p.lock() { s.atividade.i
 fn progresso(p: &Painel, fase: &str, item: &str, bytes: u64, total: u64) { if let Ok(mut s)=p.lock() { s.fase=fase.into();s.item=item.into();s.bytes=bytes;s.total=total; } }
 fn continuar(pausa: &AtomicBool) -> R<()> { if pausa.load(Ordering::Relaxed) { Err("Sincronização pausada".into()) } else { Ok(()) } }
 
+/// Erros que valem para o ciclo todo (não adianta seguir para o próximo arquivo).
+fn erro_geral(e: &str) -> bool {
+    ["pausada","HTTP 5","HTTP 401","HTTP 403","HTTP 429","error sending request","timed out","Pasta local","disco trocado","conexão","connection"].iter().any(|x| e.contains(x))
+}
+
 pub fn nome_valido(nome: &str) -> bool {
     let stem=nome.split('.').next().unwrap_or("").to_uppercase();
-    !nome.is_empty() && nome != "." && nome != ".." && !nome.ends_with([' ','.']) && nome.len()<=240 &&
+    !nome.is_empty() && nome != "." && nome != ".." && !nome.ends_with([' ','.']) && nome.trim()==nome && nome.len()<=240 &&
     !nome.chars().any(|c| c<' ' || "<>:\"/\\|?*".contains(c)) &&
     !["CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"].contains(&stem.as_str()) && nome.nfc().collect::<String>()==nome
 }
@@ -208,6 +221,32 @@ impl Motor {
         let _=fs::remove_file(temp);self.gravar(path,n,ler_conteudo(&dst,&self.pausa)?.assinatura())?;self.db.execute("DELETE FROM downloads WHERE path=?",[path]).map_err(err)?;evento(&self.painel,format!("Baixado e verificado: {path}"));Ok(())
     }
     async fn excluir_remoto(&self,n:&No)->R<()> {let _:Value=self.servidor.api(Method::POST,&format!("/api/desktop/nos/{}/excluir",n.id),Some(&self.token),Some(json!({"paiId":n.pai_id,"nome":n.nome,"versaoId":n.versao_id}))).await?;Ok(())}
+    async fn reconciliar_arquivo(&self,p:&String,locais:&BTreeMap<String,Local>,remotos:&mut BTreeMap<String,No>,base:&BTreeMap<String,Base>)->R<()> {
+let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
+            if local.is_some_and(|l|l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo=="pasta") {
+                if local.is_some_and(|l|!l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo!="pasta"){return Err(format!("Conflito entre arquivo e pasta: {p}"))}return Ok(());
+            }
+            match (local,remoto) {
+                (Some(l),Some(n))=>{let c=l.conteudo.as_ref().unwrap();
+                    // Igual ao da nuvem (sha256 do inventário): registra sem pedir o manifesto.
+                    if n.sha256.as_deref()==Some(c.sha_servidor().as_str()) {self.gravar(p,&n,c.assinatura())?;return Ok(());}
+                    let remote_c=self.manifesto(&n).await?;
+                    if confere_manifesto(&caminho_seguro(&self.raiz,p)?, &remote_c)? {self.gravar(p,&n,c.assinatura())?;}
+                    else if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.baixar(p,&n,Some(c)).await?;}
+                    else {let (novo,conflito)=self.enviar(p,c,b,remotos).await?;
+                        if conflito {evento(&self.painel,format!("Conflito preservado na nuvem: {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;}
+                        else {self.gravar(p,&novo,c.assinatura())?;}
+                    }
+                },
+                (Some(l),None)=>{let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
+                    else {let (n,conflito)=self.enviar(p,c,None,remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.insert(p.clone(),n);}
+                },
+                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.remove(p);evento(&self.painel,format!("Movido à lixeira remota: {p}"));}else{self.baixar(p,&n,None).await?;}},
+                (None,None)=>{self.esquecer(p)?;},
+            }
+        
+        Ok(())
+    }
     pub async fn ciclo(&self)->R<()> {
         continuar(&self.pausa)?;
         let marker:String=self.db.query_row("SELECT valor FROM meta WHERE chave='raiz'",[],|r|r.get(0)).map_err(err)?;
@@ -222,24 +261,13 @@ impl Motor {
         let seguro=|p:&str|escolhido(p)&&!ignorados.iter().any(|x|p==x||p.starts_with(&format!("{x}/")));
         let paths:BTreeSet<String>=remotos.keys().chain(locais.keys()).chain(base.keys()).filter(|p|seguro(p)).cloned().collect();
         // Arquivos primeiro. Pastas vazias são reconciliadas depois, de baixo para cima.
-        for p in &paths {continuar(&self.pausa)?;let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
-            if local.is_some_and(|l|l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo=="pasta") {
-                if local.is_some_and(|l|!l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo!="pasta"){return Err(format!("Conflito entre arquivo e pasta: {p}"))}continue;
-            }
-            match (local,remoto) {
-                (Some(l),Some(n))=>{let c=l.conteudo.as_ref().unwrap();let remote_c=self.manifesto(&n).await?;
-                    if confere_manifesto(&caminho_seguro(&self.raiz,p)?, &remote_c)? {self.gravar(p,&n,c.assinatura())?;}
-                    else if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.baixar(p,&n,Some(c)).await?;}
-                    else {let (novo,conflito)=self.enviar(p,c,b,&mut remotos).await?;
-                        if conflito {evento(&self.painel,format!("Conflito preservado na nuvem: {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;}
-                        else {self.gravar(p,&novo,c.assinatura())?;}
-                    }
-                },
-                (Some(l),None)=>{let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
-                    else {let (n,conflito)=self.enviar(p,c,None,&mut remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.insert(p.clone(),n);}
-                },
-                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.remove(p);evento(&self.painel,format!("Movido à lixeira remota: {p}"));}else{self.baixar(p,&n,None).await?;}},
-                (None,None)=>{self.esquecer(p)?;},
+        // Falha num arquivo vai para a Atividade e o ciclo segue; só erros gerais (rede, servidor, sessão,
+        // pausa, pasta local) interrompem.
+        let mut falhas=0usize;
+        for p in &paths {continuar(&self.pausa)?;
+            if let Err(e)=self.reconciliar_arquivo(p,&locais,&mut remotos,&base).await {
+                if erro_geral(&e) {return Err(e)}
+                falhas+=1; evento(&self.painel,format!("Falha em {p}: {e}"));
             }
         }
         // Criar pastas locais novas na nuvem, incluindo pastas vazias.
@@ -253,11 +281,20 @@ impl Motor {
                 (false,None)=>self.esquecer(&p)?,
             }
         }
-        if let Ok(mut s)=self.painel.lock(){s.fase="sincronizado".into();s.item.clear();s.erro=None;s.ultima=agora();}Ok(())
+        if let Ok(mut s)=self.painel.lock(){s.fase="sincronizado".into();s.item.clear();s.ultima=agora();
+            s.erro=if falhas>0 {Some(format!("{falhas} item(ns) com falha; veja Atividade"))} else {None};}Ok(())
     }
 }
 
 #[cfg(test)] mod tests { use super::*;
+    #[test] fn espaco_nas_pontas_e_ignorado(){assert!(!nome_valido(" .Destination}}"));assert!(!nome_valido("a "));assert!(nome_valido("a b.txt"));}
+    #[test] fn sha_igual_ao_do_servidor(){
+        // servidor: sha256Hex(Buffer.from(blocos.map(b=>b.sha256).join('')))
+        let c=Conteudo{blocos:vec![Bloco{sha256:"ab".repeat(32),tamanho:4},Bloco{sha256:"cd".repeat(32),tamanho:2}],tamanho:6};
+        assert_eq!(c.sha_servidor(),hash(format!("{}{}","ab".repeat(32),"cd".repeat(32)).as_bytes()));
+    }
+    #[test] fn erros_gerais_param_o_ciclo(){assert!(erro_geral("HTTP 503 Service Unavailable"));assert!(erro_geral("Sincronização pausada"));assert!(!erro_geral("Outro cliente criou x; a cópia foi preservada na nuvem"));assert!(!erro_geral("Nome incompatível: x"));}
+    #[test] fn igualdade_ignora_sha(){let a=No{id:"1".into(),pai_id:None,nome:"a".into(),tipo:"arquivo".into(),tamanho:1,versao_id:Some("v".into()),sha256:None};let mut b=a.clone();b.sha256=Some("x".into());assert_eq!(a,b);}
     #[test] fn nomes_nao_escapam_ou_colidem_com_windows(){for n in ["..","a/b","a\\b","CON.txt","lpt1","a:","x.","x "]{assert!(!nome_valido(n),"{n}")}assert!(nome_valido("Relatório 2026.pdf"));}
     #[test] fn raiz_substituida_interrompe_sem_excluir(){let dir=tempfile::tempdir().unwrap();let raiz=dir.path().join("arquivos");fs::create_dir(&raiz).unwrap();let db=dir.path().join("s.db");let abrir=||Motor::abrir(&db,&raiz,Servidor::novo("http://localhost:3170").unwrap(),"fake".into(),"root".into(),vec!["root".into()],Arc::new(Mutex::new(Status::default())),Arc::new(AtomicBool::new(false)));drop(abrir().unwrap());fs::remove_file(raiz.join(".pugoticloud-raiz")).unwrap();assert!(abrir().is_err());}
 }

@@ -280,7 +280,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
     const seq = req.query.seq === undefined ? undefined : Number(req.query.seq);
     if (seq !== undefined && (!Number.isSafeInteger(seq) || seq < 0)) throw new ErroNuvem(400, 'seq', 'Cursor inválido');
     const r = nuvem.inventarioDesktop(exigir(req), req.query.apos, seq);
-    return { ...r, itens: r.itens.map(noPublico) };
+    return { ...r, itens: r.itens.map((n) => ({ ...noPublico(n), sha256: n.conteudo_sha256 ?? null })) };
   });
   app.get<{ Params: { id: string; versao: string } }>('/api/desktop/nos/:id/manifesto/:versao', async (req) =>
     nuvem.manifestoDesktop(exigir(req), req.params.id, req.params.versao));

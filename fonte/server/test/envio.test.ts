@@ -148,3 +148,19 @@ test('copiar duplica a árvore reaproveitando blocos e não entra em si mesma', 
     a.fim();
   }
 });
+
+test('inventário do desktop traz o sha256 da versão (hash dos hashes dos blocos)', async () => {
+  const a = ambiente();
+  try {
+    const dado = randomBytes(5000);
+    const { envioId } = await enviarArquivo(a, 'x.bin', dado);
+    const no = a.nuvem.concluirEnvio(a.uid, envioId).no;
+    const pasta = a.nuvem.criarPasta(a.uid, a.raizId, 'P');
+    const inv = a.nuvem.inventarioDesktop(a.uid) as { itens: Array<{ id: string; conteudo_sha256: string | null }> };
+    const arq = inv.itens.find((i) => i.id === no.id)!;
+    assert.equal(arq.conteudo_sha256, createHash('sha256').update(sha(dado)).digest('hex'));
+    assert.equal(inv.itens.find((i) => i.id === pasta.id)!.conteudo_sha256, null);
+  } finally {
+    a.fim();
+  }
+});
