@@ -9,7 +9,7 @@ import { tipoDocumento } from './documentos.ts';
 import { tipoEscritorio, type TipoEscritorio } from './escritorio.ts';
 import { salvarDados } from './texto.ts';
 
-export function recarregar() { app.versao++; }
+export function recarregar() { app.ultimas = null; app.versao++; }
 
 export async function novaPasta(paiId: string): Promise<No | null> {
   const nome = await perguntar('Nova pasta', { valor: 'Nova pasta', rotulo: 'Nome', validar: nomeInvalido }, 'Criar');

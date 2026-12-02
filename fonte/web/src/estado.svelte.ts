@@ -11,6 +11,8 @@ export const app = $state({
   online: true,
   /** incrementa a cada lote de mudanças recebido; as telas observam para recarregar */
   versao: 0,
+  /** Mudanças do último lote do servidor; null quando a recarga veio de uma ação local (recarregar tudo). */
+  ultimas: null as Mudanca[] | null,
 });
 
 export function navegar(r: Rota, substituir = false) {
@@ -80,6 +82,7 @@ let espera = 1000;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let buscando = false;
 let deNovo = false;
+let agrupando: ReturnType<typeof setTimeout> | null = null;
 
 async function buscarMudancas() {
   if (buscando) { deNovo = true; return; }
@@ -91,6 +94,7 @@ async function buscarMudancas() {
       const r = await Api.mudancas(seq);
       seq = r.seq;
       if (r.mudancas.length) {
+        app.ultimas = r.mudancas;
         app.versao++;
         for (const f of ouvintes) f(r.mudancas);
         if (r.mudancas.length >= 1000) deNovo = true;
@@ -107,7 +111,11 @@ function conectar() {
   const s = new WebSocket(`${proto}//${location.host}/api/ws`);
   ws = s;
   s.onopen = () => { espera = 1000; app.online = true; void buscarMudancas(); };
-  s.onmessage = () => { void buscarMudancas(); };
+  // Agrupa avisos: com o desktop enviando milhares de arquivos chega um aviso por arquivo.
+  s.onmessage = () => {
+    if (agrupando) return;
+    agrupando = setTimeout(() => { agrupando = null; void buscarMudancas(); }, 1500);
+  };
   s.onclose = (ev) => {
     if (ws !== s) return;
     ws = null;

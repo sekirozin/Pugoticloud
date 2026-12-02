@@ -67,11 +67,17 @@
     } catch (e) { avisarErro(e); } finally { maisCarregando = false; }
   }
 
-  // Primeira carga e recarga silenciosa a cada mudança recebida do servidor.
+  // Primeira carga e recarga silenciosa quando uma mudança do servidor toca esta pasta (item dentro dela,
+  // a própria pasta, item que estava listado e saiu, ou exclusão definitiva sem dados do nó).
   let primeira = true;
   $effect(() => {
     void app.versao;
-    untrack(() => { void carregar(!primeira); primeira = false; });
+    untrack(() => {
+      const ms = app.ultimas;
+      const toca = !ms || ms.some((m) => !m.no || m.id === id || m.no.paiId === id || itens.some((i) => i.id === m.id));
+      if (primeira || toca) void carregar(!primeira);
+      primeira = false;
+    });
   });
 
   $effect(() => {
