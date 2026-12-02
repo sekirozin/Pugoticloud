@@ -1,12 +1,10 @@
-// Leitores de documentos (somente leitura): PDF (pdf.js 5.4.624, a mesma versão do leitor do Read),
-// planilhas (SheetJS) e Word .docx (mammoth + DOMPurify). Cada leitor é carregado só quando usado.
+// Leitor de PDF (somente leitura, pdf.js 5.4.624, a mesma versão do leitor do Read). Documentos .docx e
+// planilhas abrem nos editores (escritorio.ts). Utilidades compartilhadas de busca e colunas.
 import { type No } from './api.ts';
 
-export type TipoDocumento = 'pdf' | 'planilha' | 'word';
+export type TipoDocumento = 'pdf';
 
-const PLANILHA = new Set(['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'fods']);
-const WORD = new Set(['docx', 'docm', 'dotx']);
-/** Planilhas e .docx são lidos inteiros na memória do navegador; acima disso, só baixar. */
+/** Documentos e planilhas são lidos inteiros na memória do navegador; acima disso, só baixar. */
 export const LIMITE_OFFICE = 60 * 1024 * 1024;
 
 const extensao = (nome: string) => {
@@ -20,9 +18,6 @@ export function tipoDocumento(no: Pick<No, 'tipo' | 'nome' | 'mime' | 'tamanho'>
   const ext = extensao(no.nome);
   const m = no.mime ?? '';
   if (ext === 'pdf' || m === 'application/pdf') return 'pdf';
-  if (no.tamanho > LIMITE_OFFICE) return null;
-  if (PLANILHA.has(ext) || m.includes('spreadsheet') || m === 'application/vnd.ms-excel') return 'planilha';
-  if (WORD.has(ext) || m === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'word';
   return null;
 }
 

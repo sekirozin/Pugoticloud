@@ -30,7 +30,10 @@ declare module 'fastify' {
 const montarCsp = (origemAvatar: string | null) => [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self'",
+  // Estilos inline liberados (aprovado pelo usuário em 02/12/2026) para os editores de documento e planilha:
+  // cores/fontes arbitrárias de .docx e tema do Univer. Scripts continuam só do próprio site, sem eval;
+  // HTML de terceiros passa por sanitização.
+  "style-src 'self' 'unsafe-inline'",
   `img-src 'self' blob: data:${origemAvatar ? ' ' + origemAvatar : ''}`,
   "media-src 'self' blob:",
   "connect-src 'self'",

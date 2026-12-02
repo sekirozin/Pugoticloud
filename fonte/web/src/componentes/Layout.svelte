@@ -13,6 +13,7 @@
   import Previa from './Previa.svelte';
   import Pugotitext from './Pugotitext.svelte';
   import Documento from './Documento.svelte';
+  import Escritorio from './Escritorio.svelte';
   import Detalhes from './Detalhes.svelte';
   import DialogoMover from './DialogoMover.svelte';
   import Menu from './Menu.svelte';
@@ -107,5 +108,6 @@
 {#if ui.mover}<DialogoMover />{/if}
 {#if ui.previa}<Previa />{/if}
 {#if ui.documento}{#key ui.documento.no.id}<Documento />{/key}{/if}
+{#if ui.escritorio}{#key ui.escritorio.no.id}<Escritorio />{/key}{/if}
 {#if ui.editor}{#key ui.editor.no.id}<Pugotitext />{/key}{/if}
 <Menu />

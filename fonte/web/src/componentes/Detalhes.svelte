@@ -105,7 +105,7 @@
   }
 
   const local = $derived(det ? det.caminho.slice(0, -1).map((c) => (c.id === app.eu?.raizId ? 'Meus arquivos' : c.nome)).join(' › ') : '');
-  const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !avisos.dialogo && !ui.previa && !ui.menu && !ui.editor && !ui.mover) fechar(); };
+  const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !avisos.dialogo && !ui.previa && !ui.menu && !ui.editor && !ui.escritorio && !ui.mover) fechar(); };
 </script>
 
 <svelte:window onkeydown={tecla} />

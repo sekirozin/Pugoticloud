@@ -86,7 +86,7 @@
         return;
       }
       // Com uma janela modal aberta (editor, mover, diálogo) o atalho é dela: no editor, Ctrl+Y é refazer.
-      if (ui.editor || ui.mover || avisos.dialogo) return;
+      if (ui.editor || ui.escritorio || ui.mover || avisos.dialogo) return;
       // composedPath enxerga dentro do Shadow DOM do editor (e.target seria só o hospedeiro).
       const editavel = e.composedPath().some((n) => n instanceof Element && n.matches('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
       if (!e.defaultPrevented && !editavel && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {

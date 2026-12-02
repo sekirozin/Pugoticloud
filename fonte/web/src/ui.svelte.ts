@@ -31,6 +31,8 @@ export const ui = $state({
   detalhes: null as { no: No; aba: Aba; dono: boolean } | null,
   mover: null as { ids: string[]; origem: string | null } | null,
   menu: null as { x: number; y: number; itens: ItemMenu[] } | null,
+  /** editor de documento (.docx) ou planilha (.xlsx), estilo Google Docs/Planilhas */
+  escritorio: null as { no: No; tipo: 'documento' | 'planilha'; somenteLeitura: boolean } | null,
   /** leitor de PDF, planilha ou Word (somente leitura) */
   documento: null as { no: No; tipo: TipoDocumento } | null,
   /** arquivo de texto aberto no Pugotitext */

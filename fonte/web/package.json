@@ -11,15 +11,34 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@xmldom/xmldom": "^0.8.15",
     "svelte": "^5.59.2",
     "svelte-check": "^4",
     "typescript": "^5.9.3",
     "vite": "^8.4.0"
   },
   "dependencies": {
-    "dompurify": "^3.5.0",
-    "mammoth": "^1.13.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-highlight": "^3.35.1",
+    "@tiptap/extension-image": "^3.35.1",
+    "@tiptap/extension-list": "^3.35.1",
+    "@tiptap/extension-subscript": "^3.35.1",
+    "@tiptap/extension-superscript": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/extension-text-align": "^3.35.1",
+    "@tiptap/extension-text-style": "^3.35.1",
+    "@tiptap/extensions": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@univerjs/preset-sheets-core": "^1.6.2",
+    "@univerjs/presets": "^1.6.2",
+    "docx": "^9.16.2",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
     "pdfjs-dist": "5.4.624",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "rxjs": "^7.8.2",
     "xlsx": "file:pacotes/xlsx-0.20.3.tgz"
   }
 }

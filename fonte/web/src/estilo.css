@@ -632,3 +632,72 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 .word-pagina a { color: #1f5fd1; }
 .word-aviso { max-width: 820px; margin: 10px auto 0; }
 @media (max-width: 760px) { .word-pagina { padding: 24px 18px; } .pdf-busca { margin-left: 0; width: 100%; } .pdf-sumario { position: absolute; z-index: 5; height: 100%; } }
+
+/* ---------- editores de documento e planilha (estilo Google Docs/Planilhas) ---------- */
+.escritorio { position: fixed; inset: 0; z-index: 76; display: flex; flex-direction: column; background: var(--fundo); }
+.escritorio-barra { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; background: var(--painel); border-bottom: 1px solid var(--borda); }
+.escritorio-icone { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: var(--painel2); }
+.escritorio-icone svg.ic { width: 24px; height: 24px; }
+.escritorio-titulo { gap: 0; min-width: 0; }
+.escritorio-aviso { display: flex; align-items: flex-start; gap: 8px; padding: 8px 14px; font-size: 0.85rem; background: color-mix(in srgb, #f5b400 16%, var(--painel)); border-bottom: 1px solid var(--borda); }
+.escritorio-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.editor-planilha { flex: 1; min-height: 0; }
+
+.editor-doc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.doc-barra { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 5px 10px; margin: 6px 10px 0; background: var(--painel2); border-radius: 22px; }
+.doc-barra-tabela { border-radius: 10px; gap: 6px; padding: 4px 12px; }
+.doc-barra button.icone { min-width: 30px; height: 30px; padding: 4px 6px; font-size: 0.95rem; color: var(--texto); }
+.doc-barra button.icone.ativo { background: var(--acento-suave); color: var(--acento); }
+.doc-barra select { padding: 3px 6px; font-size: 0.85rem; border-color: transparent; background: transparent; }
+.doc-barra select:hover { background: var(--hover); }
+.doc-fonte { max-width: 9.5em; }
+.doc-sep { width: 1px; height: 20px; background: var(--borda); margin: 0 4px; }
+.doc-tamanho { display: inline-flex; align-items: center; }
+.doc-tamanho input { width: 2.8em; text-align: center; padding: 2px; font-size: 0.85rem; }
+.doc-cor { position: relative; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+.doc-cor:hover { background: var(--hover); }
+.doc-cor input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.doc-cor-letra { font-weight: 700; border-bottom: 4px solid; line-height: 1; padding: 0 3px; }
+.doc-cor-marca { padding: 0 4px; border-radius: 3px; color: #000; }
+.doc-area { flex: 1; min-height: 0; overflow: auto; padding: 20px 12px 60px; background: color-mix(in srgb, var(--fundo) 88%, #000); }
+.doc-escala { width: max-content; margin: 0 auto; }
+.doc-folha { background: #fff; color: #1f1f1f; box-shadow: 0 1px 3px rgb(0 0 0 / 20%), 0 2px 10px rgb(0 0 0 / 12%); line-height: 1.15; }
+.doc-folha .ProseMirror { outline: none; min-height: var(--altura-util, 900px); white-space: pre-wrap; word-wrap: break-word; cursor: text; }
+.doc-folha .ProseMirror p { margin: 0 0 0.35em; }
+.doc-folha h1 { font-size: 20pt; font-weight: 400; margin: 0.6em 0 0.3em; }
+.doc-folha h2 { font-size: 16pt; font-weight: 400; margin: 0.6em 0 0.3em; }
+.doc-folha h3 { font-size: 14pt; font-weight: 400; color: #434343; margin: 0.5em 0 0.25em; }
+.doc-folha h4, .doc-folha h5, .doc-folha h6 { font-size: 12pt; color: #666; margin: 0.5em 0 0.2em; }
+.doc-folha a { color: #1155cc; text-decoration: underline; }
+.doc-folha ul, .doc-folha ol { padding-left: 1.6em; margin: 0 0 0.35em; }
+.doc-folha ul[data-type="taskList"] { list-style: none; padding-left: 0.2em; }
+.doc-folha ul[data-type="taskList"] li { display: flex; gap: 6px; align-items: baseline; }
+.doc-folha ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: #80868b; }
+.doc-folha blockquote { border-left: 3px solid #dadce0; padding-left: 12px; color: #5f6368; margin: 0.4em 0; }
+.doc-folha pre { background: #f1f3f4; padding: 10px 12px; border-radius: 6px; font-family: Consolas, ui-monospace, monospace; font-size: 10pt; }
+.doc-folha code { background: #f1f3f4; padding: 0 3px; border-radius: 3px; font-family: Consolas, ui-monospace, monospace; }
+.doc-folha hr { border: 0; border-top: 1px solid #dadce0; margin: 0.8em 0; }
+.doc-folha img { max-width: 100%; height: auto; }
+.doc-folha table { border-collapse: collapse; width: 100%; margin: 0.4em 0; table-layout: fixed; }
+.doc-folha td, .doc-folha th { border: 1px solid #c6c6c6; padding: 4px 6px; vertical-align: top; position: relative; }
+.doc-folha th { background: #f1f3f4; font-weight: 700; }
+.doc-folha .selectedCell::after { content: ''; position: absolute; inset: 0; background: rgb(26 115 232 / 18%); pointer-events: none; }
+.doc-folha .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: #1a73e8; pointer-events: none; }
+.doc-folha .tableWrapper { overflow-x: auto; }
+.doc-folha .quebra-pagina { border-top: 2px dashed #c6c6c6; margin: 1.2em -40px; position: relative; height: 0; }
+.doc-folha .quebra-pagina::after { content: 'Quebra de página'; position: absolute; left: 50%; top: -0.75em; transform: translateX(-50%); background: #fff; padding: 0 8px; font: 11px system-ui, sans-serif; color: #80868b; }
+.doc-folha .ProseMirror-selectednode { outline: 2px solid #1a73e8; }
+.doc-folha p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #9aa0a6; float: left; height: 0; pointer-events: none; }
+@media (max-width: 760px) { .doc-area { padding: 8px 0 40px; } .doc-barra { border-radius: 10px; margin: 4px; } }
+@media print {
+  body * { visibility: hidden !important; }
+  .doc-folha, .doc-folha * { visibility: visible !important; }
+  .doc-area { overflow: visible !important; }
+  .doc-folha { position: absolute; left: 0; top: 0; box-shadow: none !important; }
+  .doc-folha .quebra-pagina { border: 0; break-after: page; }
+  .doc-folha .quebra-pagina::after { display: none; }
+}
+
+/* Diálogos do sistema (confirmar/perguntar) e menus por cima de qualquer janela: editores, leitores, prévia. */
+.fundo-modal.dialogo-sistema { z-index: 95; }
+.menu { z-index: 96; }

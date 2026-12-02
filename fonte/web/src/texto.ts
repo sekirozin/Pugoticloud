@@ -73,7 +73,12 @@ export async function blocosDe(dados: Uint8Array<ArrayBuffer>): Promise<Array<{ 
  * exclusivo: arquivo novo; se o nome já existir, também vira cópia de conflito em vez de sobrescrever.
  */
 export async function salvarTexto(o: { paiId: string; nome: string; texto: string; versaoBase?: string | null; exclusivo?: boolean }): Promise<{ no: No; conflito: boolean }> {
-  const dados = new TextEncoder().encode(o.texto);
+  return salvarDados({ ...o, dados: new TextEncoder().encode(o.texto), aparelho: 'Pugotitext' });
+}
+
+/** Grava bytes como arquivo (mesmas regras de versão-base/exclusivo de salvarTexto). */
+export async function salvarDados(o: { paiId: string; nome: string; dados: Uint8Array<ArrayBuffer>; versaoBase?: string | null; exclusivo?: boolean; aparelho?: string }): Promise<{ no: No; conflito: boolean }> {
+  const dados = o.dados;
   const blocos = await blocosDe(dados);
   const { envioId, faltam } = await Api.iniciarEnvio({
     paiId: o.paiId,
@@ -84,5 +89,5 @@ export async function salvarTexto(o: { paiId: string; nome: string; texto: strin
     exclusivo: o.exclusivo,
   });
   for (const i of faltam) await Api.enviarBloco(envioId, i, new Blob([blocos[i].parte]));
-  return Api.concluirEnvio(envioId, 'Pugotitext');
+  return Api.concluirEnvio(envioId, o.aparelho ?? 'Pugoticloud');
 }

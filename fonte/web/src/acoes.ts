@@ -6,6 +6,8 @@ import { nomeInvalido, plural } from './formato.ts';
 import { ui, type Aba, type ItemMenu } from './ui.svelte.ts';
 import { editavel, salvarTexto } from './texto.ts';
 import { tipoDocumento } from './documentos.ts';
+import { tipoEscritorio, type TipoEscritorio } from './escritorio.ts';
+import { salvarDados } from './texto.ts';
 
 export function recarregar() { app.versao++; }
 
@@ -76,12 +78,45 @@ export function abrirEditor(no: No, escrita: boolean) {
   ui.editor = { no, somenteLeitura: !escrita };
 }
 
-/** Abre um arquivo: texto vai para o Pugotitext; PDF, planilha e Word para o leitor; o resto, para a prévia. */
+/** Abre um arquivo: texto no Pugotitext; .docx e planilhas nos editores; PDF no leitor; o resto na prévia. */
 export function abrirArquivo(lista: No[], no: No, escrita: boolean) {
+  const escritorio = tipoEscritorio(no);
   const tipo = tipoDocumento(no);
   if (editavel(no)) abrirEditor(no, escrita);
+  else if (escritorio) ui.escritorio = { no, tipo: escritorio, somenteLeitura: !escrita };
   else if (tipo) ui.documento = { no, tipo };
   else abrirPrevia(lista, no);
+}
+
+/** "Novo documento"/"Nova planilha": cria o arquivo vazio na pasta e abre no editor. */
+export async function novoEscritorio(paiId: string, nomesNaPasta: string[], tipo: TipoEscritorio): Promise<No | null> {
+  const nomes = new Set(nomesNaPasta.map((n) => n.toLowerCase()));
+  const ext = tipo === 'documento' ? '.docx' : '.xlsx';
+  const base = tipo === 'documento' ? 'Documento sem título' : 'Planilha sem título';
+  let sugestao = base + ext;
+  for (let i = 2; nomes.has(sugestao.toLowerCase()); i++) sugestao = `${base} (${i})${ext}`;
+  const nome = await perguntar(tipo === 'documento' ? 'Novo documento' : 'Nova planilha', {
+    valor: sugestao, rotulo: 'Nome',
+    validar: (v) => nomeInvalido(v) ?? (nomes.has(v.trim().toLowerCase()) || nomes.has((v.trim() + ext).toLowerCase()) ? 'Já existe um item com esse nome nesta pasta' : null),
+  }, 'Criar');
+  if (nome === null) return null;
+  const final = nome.toLowerCase().endsWith(ext) ? nome : nome + ext;
+  try {
+    const bytes = tipo === 'documento' ? await (await import('./docx-exportar.ts')).docxVazio() : await (await import('./planilha-xlsx.ts')).xlsxVazio();
+    const { no } = await salvarDados({ paiId, nome: final, dados: new Uint8Array(bytes), exclusivo: true, aparelho: 'Pugoticloud Office' });
+    recarregar();
+    ui.escritorio = { no, tipo, somenteLeitura: false };
+    return no;
+  } catch (e) { avisarErro(e); return null; }
+}
+
+/** Itens do menu "Novo" do cabeçalho da pasta. */
+export function menuNovo(paiId: string, nomesNaPasta: () => string[]): ItemMenu[] {
+  return [
+    { rotulo: 'Documento', icone: 'documento', acao: () => novoEscritorio(paiId, nomesNaPasta(), 'documento') },
+    { rotulo: 'Planilha', icone: 'planilha', acao: () => novoEscritorio(paiId, nomesNaPasta(), 'planilha') },
+    { rotulo: 'Texto ou código (.txt, .md, .py…)', icone: 'texto', acao: () => novoArquivo(paiId, nomesNaPasta()), sep: true },
+  ];
 }
 
 export function abrirLeitor(no: No): boolean {
@@ -162,6 +197,8 @@ export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boole
   else {
     if (editavel(no)) m.push({ rotulo: o.escrita ? 'Editar no Pugotitext' : 'Abrir no Pugotitext', icone: 'texto', acao: () => abrirEditor(no, o.escrita) });
     if (tipoDocumento(no)) m.push({ rotulo: 'Abrir no leitor', icone: 'olho', acao: () => abrirLeitor(no) });
+    const esc = tipoEscritorio(no);
+    if (esc) m.push({ rotulo: o.escrita ? `Editar ${esc === 'documento' ? 'documento' : 'planilha'}` : 'Abrir', icone: esc, acao: () => (ui.escritorio = { no, tipo: esc, somenteLeitura: !o.escrita }) });
     m.push({ rotulo: 'Visualizar', icone: 'info', acao: () => abrirPrevia(lista, no) });
     m.push({ rotulo: 'Baixar', icone: 'baixar', acao: () => baixar(no) });
   }

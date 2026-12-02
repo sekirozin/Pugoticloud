@@ -5,9 +5,9 @@
   import { urlRota } from '../rotas.ts';
   import { avisarErro, mensagemErro } from '../avisos.svelte.ts';
   import { enviar, deArrastar, deInput } from '../envios.svelte.ts';
-  import { abrirArquivo, baixar, novoArquivo, colar, copiar, excluir, menuItem, moverPara, novaPasta, recortar, renomear } from '../acoes.ts';
+  import { abrirArquivo, baixar, menuNovo, colar, copiar, excluir, menuItem, moverPara, novaPasta, recortar, renomear } from '../acoes.ts';
   import { plural } from '../formato.ts';
-  import { alternarVisao, ui, TIPO_IDS } from '../ui.svelte.ts';
+  import { alternarVisao, menuDoBotao, ui, TIPO_IDS } from '../ui.svelte.ts';
   import { avisos } from '../avisos.svelte.ts';
   import ListaItens from './ListaItens.svelte';
   import Icone from '../Icone.svelte';
@@ -138,7 +138,7 @@
 
   // ---------- atalhos de teclado ----------
   function tecla(e: KeyboardEvent) {
-    if (e.defaultPrevented || avisos.dialogo || ui.menu || ui.previa || ui.mover || ui.detalhes || ui.editor) return;
+    if (e.defaultPrevented || avisos.dialogo || ui.menu || ui.previa || ui.mover || ui.detalhes || ui.editor || ui.escritorio) return;
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, select, [contenteditable]')) return;
     const ctrl = e.ctrlKey || e.metaKey;
@@ -197,7 +197,7 @@
         {/if}
         {#if escrita}
           <button onclick={() => novaPasta(id)}><Icone nome="nova-pasta" tam="p" /> Nova pasta</button>
-          <button onclick={() => novoArquivo(id, itens.map((i) => i.nome))} title="Criar arquivo de texto (.txt, .md, .py…) e abrir no Pugotitext"><Icone nome="novo-arquivo" tam="p" /> Novo arquivo</button>
+          <button onclick={(e) => menuDoBotao(e, menuNovo(id, () => itens.map((i) => i.nome)))} title="Novo documento, planilha ou arquivo de texto" aria-haspopup="menu"><Icone nome="novo-arquivo" tam="p" /> Novo</button>
           <button class="primario" onclick={() => inputArquivos?.click()}><Icone nome="enviar" tam="p" /> Enviar</button>
           <button class="so-desktop" onclick={() => inputPasta?.click()} title="Enviar uma pasta inteira">Pasta</button>
         {/if}

@@ -6,17 +6,18 @@ import { untrack } from 'svelte';
 import { app } from './estado.svelte.ts';
 import { ui } from './ui.svelte.ts';
 
-export type Camada = 'mover' | 'detalhes' | 'previa' | 'documento' | 'editor';
-const CAMADAS: Camada[] = ['mover', 'detalhes', 'previa', 'documento', 'editor'];
+export type Camada = 'mover' | 'detalhes' | 'previa' | 'documento' | 'escritorio' | 'editor';
+const CAMADAS: Camada[] = ['mover', 'detalhes', 'previa', 'documento', 'escritorio', 'editor'];
 
 /** Ordem em que as janelas abriram; cada uma corresponde a uma entrada nossa no histórico. */
 const pilha: Camada[] = [];
 /** popstate causados por nós mesmos (history.go ao fechar pelo X), que não devem fechar nada. */
 let ignorar = 0;
 
-/** O editor registra aqui como fechar pedindo confirmação; devolve true se fechou. */
-let fecharEditor: (() => Promise<boolean>) | null = null;
-export function aoFecharEditor(f: (() => Promise<boolean>) | null) { fecharEditor = f; }
+/** Editores registram aqui como fechar (salvando ou pedindo confirmação); devolve true se fechou. */
+const fechadores = new Map<Camada, () => Promise<boolean>>();
+export function aoFechar(camada: Camada, f: (() => Promise<boolean>) | null) { if (f) fechadores.set(camada, f); else fechadores.delete(camada); }
+export const aoFecharEditor = (f: (() => Promise<boolean>) | null) => aoFechar('editor', f);
 
 const empilhar = (c: Camada) => { pilha.push(c); history.pushState({ pcCamada: pilha.length }, ''); };
 
@@ -35,12 +36,12 @@ async function aoVoltar() {
   const topo = pilha.at(-1);
   if (!topo) return; // sem janela aberta: navegação normal (estado.svelte.ts troca a rota)
   pilha.pop();
-  if (topo === 'editor' && fecharEditor) {
-    // Mantém a janela enquanto pergunta; se a pessoa desistir, a entrada volta ao histórico.
-    empilhar('editor');
-    const fechou = await fecharEditor();
-    if (!fechou) return;
-    return; // ui.editor = null → sincronizar retira a entrada
+  const fechador = fechadores.get(topo);
+  if (fechador) {
+    // Mantém a janela enquanto salva/pergunta; se a pessoa desistir, a entrada volta ao histórico.
+    empilhar(topo);
+    await fechador(); // fechou → ui[topo] = null → sincronizar retira a entrada
+    return;
   }
   ui[topo] = null;
 }
@@ -69,7 +70,8 @@ export function iniciarCamadas() {
         ui.mover = null;
         ui.documento = null;
         ui.menu = null;
-        if (ui.editor) empilhar('editor'); // editor continua aberto e fechável pelo Voltar
+        if (ui.escritorio) empilhar('escritorio'); // editores continuam abertos e fecháveis pelo Voltar
+        if (ui.editor) empilhar('editor');
       });
     });
   });

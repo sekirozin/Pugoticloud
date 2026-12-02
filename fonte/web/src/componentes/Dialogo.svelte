@@ -40,7 +40,7 @@
 {#if avisos.dialogo}
   {@const d = avisos.dialogo}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="fundo-modal" onclick={(e) => { if (e.target === e.currentTarget) cancelar(); }}>
+  <div class="fundo-modal dialogo-sistema" onclick={(e) => { if (e.target === e.currentTarget) cancelar(); }}>
     <div role="dialog" aria-modal="true" aria-label={d.titulo}>
     <form class="modal" onsubmit={ok}>
       <h2>{d.titulo}</h2>
