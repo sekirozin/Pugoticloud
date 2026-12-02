@@ -4,6 +4,7 @@
   import { bytes, dataHora, genero, relativo } from '../formato.ts';
   import { abrirMenu, menuDoBotao, ui, TIPO_IDS, type ItemMenu, type Visao } from '../ui.svelte.ts';
   import Icone from '../Icone.svelte';
+  import { preCarregar } from '../pastas-cache.ts';
 
 
   let {
@@ -64,6 +65,14 @@
   const seta = (c: Campo) => (ordem.campo === c ? (ordem.desc ? ' ↓' : ' ↑') : '');
 
   const toque = () => matchMedia('(pointer: coarse)').matches;
+
+  // Pré-carrega a pasta sob o mouse depois de uma pausa curta (como instant.page), para o clique abrir na hora.
+  let pausa: ReturnType<typeof setTimeout> | undefined;
+  function pairar(no: No) {
+    clearTimeout(pausa);
+    if (no.tipo === 'pasta') pausa = setTimeout(() => preCarregar(no.id), 80);
+  }
+  function desistir() { clearTimeout(pausa); }
 
   function clicar(e: MouseEvent, no: No) {
     if (e.shiftKey && ancora) {
@@ -159,6 +168,9 @@
       draggable={arrastavel}
       onclick={(e) => clicar(e, no)}
       ondblclick={() => abrir(no)}
+      onpointerenter={() => pairar(no)}
+      onpointerleave={desistir}
+      onpointerdown={() => { if (no.tipo === 'pasta') preCarregar(no.id); }}
       onkeydown={(e) => tecla(e, no)}
       oncontextmenu={(e) => contexto(e, no)}
       ondragstart={(e) => inicioArraste(e, no)}

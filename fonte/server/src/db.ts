@@ -194,7 +194,7 @@ export function abrirDb(caminho: string): Db {
     PRAGMA synchronous = FULL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
-    PRAGMA cache_size = -8000;
+    PRAGMA cache_size = -32000; -- 32 MB: as páginas quentes (listagens, caminhos) não voltam ao disco
   `);
   const { user_version: atual } = db.prepare('PRAGMA user_version').get() as { user_version: number };
   for (let i = atual; i < MIGRACOES.length; i++) {

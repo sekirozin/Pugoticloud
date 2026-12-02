@@ -1,5 +1,6 @@
 // Estado global: rota (pushState), sessão e sincronização em tempo real (ws → /api/mudancas).
 import { Api, ErroApi, type Config, type Eu, type Mudanca } from './api.ts';
+import { limparPastas } from './pastas-cache.ts';
 import { lerRota, urlRota, type Rota } from './rotas.ts';
 
 export const app = $state({
@@ -62,6 +63,7 @@ export async function carregarEu() {
 
 export async function sair() {
   desconectar();
+  limparPastas();
   try { await Api.sair(); } catch { /* ignora */ }
   app.eu = null;
   app.sessao = 'nao';

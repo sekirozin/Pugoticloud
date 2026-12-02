@@ -1,5 +1,6 @@
 // Ações compartilhadas entre a barra lateral e as telas.
 import { Api, urlConteudo, type No } from './api.ts';
+import { limparPastas } from './pastas-cache.ts';
 import { app, navegar } from './estado.svelte.ts';
 import { avisar, avisarErro, confirmar, perguntar } from './avisos.svelte.ts';
 import { nomeInvalido, plural } from './formato.ts';
@@ -9,7 +10,8 @@ import { tipoDocumento } from './documentos.ts';
 import { tipoEscritorio, type TipoEscritorio } from './escritorio.ts';
 import { salvarDados } from './texto.ts';
 
-export function recarregar() { app.ultimas = null; app.versao++; }
+/** Depois de uma ação local: não se sabe quais pastas mudaram, então o cache de pastas é descartado. */
+export function recarregar() { limparPastas(); app.ultimas = null; app.versao++; }
 
 export async function novaPasta(paiId: string): Promise<No | null> {
   const nome = await perguntar('Nova pasta', { valor: 'Nova pasta', rotulo: 'Nome', validar: nomeInvalido }, 'Criar');

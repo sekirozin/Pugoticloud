@@ -11,14 +11,17 @@
   import { avisos } from '../avisos.svelte.ts';
   import ListaItens from './ListaItens.svelte';
   import Icone from '../Icone.svelte';
+  import { buscarPasta, dicaCaminho, gravarPasta, lerDica, lerPasta, preCarregar } from '../pastas-cache.ts';
 
   let { id }: { id: string } = $props();
 
 
-  let det = $state<NoDetalhe | null>(null);
-  let itens = $state<No[]>([]);
-  let proximo = $state<string | null>(null);
-  let carregando = $state(true);
+  // Pasta já vista aparece na hora (cache) e é revalidada em silêncio logo abaixo.
+  const doCache = untrack(() => lerPasta(id));
+  let det = $state<NoDetalhe | null>(doCache?.det ?? null);
+  let itens = $state<No[]>(doCache?.itens ?? []);
+  let proximo = $state<string | null>(doCache?.proximo ?? null);
+  let carregando = $state(!doCache);
   let maisCarregando = $state(false);
   let erro = $state<string | null>(null);
   let sel = $state<string[]>([]);
@@ -30,7 +33,7 @@
   const escrita = $derived(det !== null && det.permissao !== 'leitura');
   const dono = $derived(det?.permissao === 'dono');
   const selecionados = $derived(itens.filter((i) => sel.includes(i.id)));
-  const caminho = $derived(det?.caminho ?? []);
+  const caminho = $derived(det?.caminho ?? untrack(() => lerDica(id)) ?? []);
 
   // Tira da seleção o que sumiu da pasta (excluído, movido…). Fica aqui, e não só na lista,
   // porque a lista sai da tela quando a pasta esvazia.
@@ -43,8 +46,8 @@
     if (!silencioso) carregando = true;
     try {
       const limite = Math.min(Math.max(itens.length, 200), 1000);
-      const [d, p] = await Promise.all([Api.no(id), Api.itens(id, null, silencioso ? limite : undefined)]);
-      det = d;
+      const p = await buscarPasta(id, silencioso && itens.length > 200 ? limite : undefined);
+      det = p.det;
       itens = p.itens;
       proximo = p.proximo;
       erro = null;
@@ -55,6 +58,11 @@
       carregando = false;
     }
   }
+
+  // Mantém o cache igual ao que está na tela (carregar mais, mudanças locais, recargas).
+  $effect(() => {
+    if (det && !carregando && !erro) gravarPasta(id, { det, itens, proximo });
+  });
 
   async function carregarMais() {
     if (!proximo || maisCarregando) return;
@@ -75,7 +83,7 @@
     untrack(() => {
       const ms = app.ultimas;
       const toca = !ms || ms.some((m) => !m.no || m.id === id || m.no.paiId === id || itens.some((i) => i.id === m.id));
-      if (primeira || toca) void carregar(!primeira);
+      if (primeira || toca) void carregar(!primeira || !!doCache);
       primeira = false;
     });
   });
@@ -86,7 +94,10 @@
   });
 
   function abrir(no: No) {
-    if (no.tipo === 'pasta') navegar({ tela: 'pasta', id: no.id });
+    if (no.tipo === 'pasta') {
+      dicaCaminho(no.id, [...caminho, { id: no.id, nome: no.nome }]);
+      navegar({ tela: 'pasta', id: no.id });
+    }
     else abrirArquivo(itens, no, escrita);
   }
   const menu = (no: No) => menuItem(no, itens, { escrita, dono, origem: id, grupo: selecionados });
