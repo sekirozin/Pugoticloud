@@ -427,7 +427,7 @@ export async function criarApp(nuvem: Nuvem, config: Config): Promise<FastifyIns
   app.get<{ Querystring: { desde?: string } }>('/api/mudancas', async (req) => {
     const uid = exigir(req);
     const r = nuvem.mudancas(uid, Number(req.query.desde ?? 0) || 0);
-    return { seq: r.seq, mudancas: r.mudancas.map((m) => ({ seq: m.seq, op: m.op, id: m.no_id, no: m.no ? noPublico(m.no) : null })) };
+    return { seq: r.seq, mudancas: r.mudancas.map((m) => ({ seq: m.seq, op: m.op, id: m.no_id, no: m.no ? { ...noPublico(m.no), sha256: m.no.conteudo_sha256 ?? null } : null })) };
   });
 
   // Avisos em tempo real: o servidor só diz "seq=N"; o cliente busca /api/mudancas.

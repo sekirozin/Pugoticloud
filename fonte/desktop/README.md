@@ -52,7 +52,7 @@ O backend aplica a migração SQLite 3. Faça backup consistente antes de public
 `src-tauri/src/sync.rs`. Cada ciclo compara três estados: a base (último estado confirmado), o disco local e a nuvem.
 
 - **Disco local:** a varredura só lê metadados. O hash de cada arquivo fica em `cache_local` com uma marca (tamanho, mtime e, no Unix, ctime, inode e dispositivo); só arquivos novos ou com marca diferente são relidos. Arquivos alterados há menos de 2 s são lidos sem entrar no cache. Arquivo ilegível ou mudando durante a leitura é pulado naquele ciclo.
-- **Nuvem:** o estado por id fica na tabela `remoto` e é atualizado por `/api/mudancas` a partir do cursor `seq`. O inventário completo (`/api/desktop/inventario`) roda na primeira vez, a cada 6 h, quando o cursor do servidor volta (servidor restaurado de backup) e quando uma pasta sai da lixeira, porque o feed registra só a pasta e não os filhos.
+- **Nuvem:** o estado por id fica na tabela `remoto` e é atualizado por `/api/mudancas` a partir do cursor `seq`. O inventário completo (`/api/desktop/inventario`) roda na primeira vez, a cada 24 h, quando o cursor do servidor volta (servidor restaurado de backup) e quando uma pasta sai da lixeira, porque o feed registra só a pasta e não os filhos.
 - **Nomes:** nomes incompatíveis com Windows/Linux, itens cujo pai está na lixeira e nomes que só diferem por maiúsculas ficam de fora, com aviso único na Atividade, sem interromper o ciclo.
 - **Gatilhos:** um observador recursivo (`notify`) acorda o ciclo 3 s depois de uma alteração local; sem ele, o ciclo roda a cada 60 s.
 - **Falhas:** erro num arquivo vai para a Atividade e o ciclo segue. Rede, servidor, sessão, pausa e pasta local indisponível interrompem o ciclo.

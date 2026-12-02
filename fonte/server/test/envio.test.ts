@@ -160,6 +160,15 @@ test('inventário do desktop traz o sha256 da versão (hash dos hashes dos bloco
     const arq = inv.itens.find((i) => i.id === no.id)!;
     assert.equal(arq.conteudo_sha256, createHash('sha256').update(sha(dado)).digest('hex'));
     assert.equal(inv.itens.find((i) => i.id === pasta.id)!.conteudo_sha256, null);
+    // O feed de mudanças traz o mesmo sha256.
+    const feed = a.nuvem.mudancas(a.uid, 0).mudancas.find((m) => m.no_id === no.id)!;
+    assert.equal(feed.no!.conteudo_sha256, arq.conteudo_sha256);
+    // A paginação do inventário usa o índice (sem ordenar todos os nós a cada página).
+    const plano = (a.nuvem as unknown as { db: { prepare(s: string): { all(...p: unknown[]): Array<{ detail: string }> } } }).db
+      .prepare(`EXPLAIN QUERY PLAN SELECT n.id FROM nos n LEFT JOIN versoes v ON v.id = n.versao_id
+        WHERE n.dono_id = ? AND n.excluido_em IS NULL AND n.id > ? ORDER BY n.id LIMIT 500`).all(a.uid, '').map((r) => r.detail).join(' | ');
+    assert.match(plano, /nos_inventario/);
+    assert.doesNotMatch(plano, /TEMP B-TREE/);
   } finally {
     a.fim();
   }

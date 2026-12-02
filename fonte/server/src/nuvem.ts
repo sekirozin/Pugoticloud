@@ -708,7 +708,7 @@ export class Nuvem extends EventEmitter {
 
   // ---------- sincronização ----------
 
-  mudancas(usuarioId: string, desde: number, limite = 1000): { seq: number; mudancas: Array<{ seq: number; no: No | null; no_id: string; op: string }> } {
+  mudancas(usuarioId: string, desde: number, limite = 1000): { seq: number; mudancas: Array<{ seq: number; no: (No & { conteudo_sha256: string | null }) | null; no_id: string; op: string }> } {
     const linhas = this.q('SELECT seq, no_id, op FROM mudancas WHERE dono_id = ? AND seq > ? ORDER BY seq LIMIT ?').all(
       usuarioId,
       desde,
@@ -719,7 +719,8 @@ export class Nuvem extends EventEmitter {
       seq: linhas.length ? linhas[linhas.length - 1].seq : ultimo,
       mudancas: linhas.map((l) => ({
         ...l,
-        no: (this.q(`SELECT ${CAMPOS_NO} FROM nos WHERE id = ?`).get(l.no_id) as unknown as No | undefined) ?? null,
+        no: (this.q(`SELECT ${CAMPOS_NO.split(', ').map((c) => `n.${c}`).join(', ')}, v.sha256 AS conteudo_sha256
+          FROM nos n LEFT JOIN versoes v ON v.id = n.versao_id WHERE n.id = ?`).get(l.no_id) as unknown as (No & { conteudo_sha256: string | null }) | undefined) ?? null,
       })),
     };
   }

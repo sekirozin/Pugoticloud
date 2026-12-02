@@ -136,13 +136,13 @@ impl Motor {
         Ok((nos,seq.unwrap_or(0)))
     }
     /// Estado remoto por id, guardado no banco local e atualizado pelo feed /api/mudancas. O inventário
-    /// completo só roda na primeira vez, a cada 6 h, quando o cursor volta (servidor restaurado) ou quando
+    /// completo só roda na primeira vez, a cada 24 h, quando o cursor volta (servidor restaurado) ou quando
     /// uma pasta é restaurada da lixeira (o feed só registra a pasta, não os filhos).
     async fn remotos(&self)->R<(BTreeMap<String,No>,BTreeSet<String>)> {
         let seq:Option<u64>=self.meta("seq")?.and_then(|s|s.parse().ok());
         let quando:u64=self.meta("inventario_em")?.and_then(|s|s.parse().ok()).unwrap_or(0);
         let mut nos:BTreeMap<String,No>=BTreeMap::new();
-        let mut completo=seq.is_none()||agora().saturating_sub(quando)>6*3600;
+        let mut completo=seq.is_none()||agora().saturating_sub(quando)>24*3600;
         if let (false,Some(mut desde))=(completo,seq) {
             let mut stmt=self.db.prepare("SELECT dados FROM remoto").map_err(err)?;
             for d in stmt.query_map([],|r|r.get::<_,String>(0)).map_err(err)? {let n:No=serde_json::from_str(&d.map_err(err)?).map_err(err)?;nos.insert(n.id.clone(),n);}

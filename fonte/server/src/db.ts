@@ -183,6 +183,8 @@ const MIGRACOES: string[] = [
   `,
   // 6: resultado imutável para retomada do cliente desktop.
   `ALTER TABLE envios ADD COLUMN resultado TEXT;`,
+  // 7: inventário do desktop paginado por id sem ordenar todos os nós do usuário a cada página.
+  `CREATE INDEX nos_inventario ON nos(dono_id, id) WHERE excluido_em IS NULL;`,
 ];
 
 export function abrirDb(caminho: string): Db {
