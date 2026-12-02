@@ -165,7 +165,18 @@ svg.ic.g { width: 40px; height: 40px; stroke-width: 1.4; }
 .topo form.busca { min-width: 0; }
 .topo form.busca input { flex: 1; width: 100%; border: 0; background: transparent; padding: 8px 4px; }
 .topo form.busca input:focus-visible { outline: none; }
-.topo .usuario { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.topo .usuario { margin-left: auto; position: relative; flex: none; }
+.conta-gatilho { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; background: transparent; border-color: transparent; border-radius: 10px; }
+.conta-gatilho .nome { max-width: 160px; }
+.conta-gatilho[aria-expanded="true"] { background: var(--painel2); border-color: var(--borda); }
+.conta-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: min(260px, calc(100vw - 20px)); padding: 6px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; box-shadow: var(--sombra); }
+.conta-resumo { display: flex; align-items: center; gap: 10px; padding: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--borda); }
+.conta-resumo > div { min-width: 0; }
+.conta-resumo strong, .conta-resumo small { display: block; overflow-wrap: anywhere; }
+.conta-resumo small { color: var(--suave); }
+.conta-item { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 10px; border: 0; border-radius: 7px; background: transparent; color: var(--texto); text-align: left; font: inherit; }
+.conta-item:hover { background: var(--painel2); text-decoration: none; }
+.conta-logout { color: var(--erro); }
 .avatar {
   width: 32px;
   height: 32px;

@@ -14,6 +14,7 @@
   import Detalhes from './Detalhes.svelte';
   import DialogoMover from './DialogoMover.svelte';
   import Menu from './Menu.svelte';
+  import MenuUsuario from './MenuUsuario.svelte';
   import { ui, TIPO_IDS } from '../ui.svelte.ts';
   import { moverPara } from '../acoes.ts';
 
@@ -94,13 +95,7 @@
       <kbd>/</kbd>
     </form>
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
-    <div class="usuario">
-      <span class="avatar">
-        {#if app.eu?.avatar}<img src={app.eu.avatar} alt="" />{:else}{(app.eu?.nome || app.eu?.login || '?').slice(0, 1).toUpperCase()}{/if}
-      </span>
-      <span class="nome cortar">{app.eu?.nome || app.eu?.login}</span>
-      <button class="icone" title="Sair" onclick={pedirSair}><Icone nome="sair" /></button>
-    </div>
+    <MenuUsuario aoSair={pedirSair} />
   </header>
 
   <nav class="lateral" class:aberta={menuAberto} aria-label="Navegação">
