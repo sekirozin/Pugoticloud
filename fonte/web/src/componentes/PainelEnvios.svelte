@@ -38,6 +38,17 @@
     limpar();
     envios.itens = envios.itens.filter((i) => i.fase !== 'pausado' && i.fase !== 'erro');
   }
+  // Tudo enviado sem erro: o painel some sozinho depois de alguns segundos (espera se o mouse estiver em cima).
+  // Com erro, pausa ou envio em andamento ele fica até a pessoa resolver ou fechar.
+  const ESPERA_FECHAR = 5000;
+  let sobre = $state(false);
+  const tudoConcluido = $derived(envios.itens.length > 0 && !envios.lendo && envios.itens.every((i) => i.fase === 'concluido' || i.fase === 'cancelado'));
+  $effect(() => {
+    if (!tudoConcluido || sobre) return;
+    const t = setTimeout(esvaziar, ESPERA_FECHAR);
+    return () => clearTimeout(t);
+  });
+
   async function fechar() {
     if (temPendentes() || envios.itens.some((i) => i.fase === 'pausado')) {
       if (!(await confirmar('Cancelar os envios?', 'Os arquivos que ainda não terminaram não serão enviados.', 'Cancelar envios', true))) return;
@@ -48,7 +59,7 @@
 </script>
 
 {#if visivel && !fechando}
-  <section class="envios" aria-label="Envios" aria-live="polite">
+  <section class="envios" aria-label="Envios" aria-live="polite" onmouseenter={() => (sobre = true)} onmouseleave={() => (sobre = false)} onfocusin={() => (sobre = true)} onfocusout={() => (sobre = false)}>
     <header>
       <Icone nome="enviar" tam="p" />
       <span class="titulo cortar" title={envios.titulo}>{envios.titulo}</span>
