@@ -4,6 +4,8 @@
 pub const FUNDO: [u8; 3] = [0xa9, 0xed, 0xcd];
 const TINTA: [u8; 3] = [0x15, 0x3a, 0x2c];
 const ALERTA: [u8; 3] = [0xc9, 0x2a, 0x2f];
+/// Fração do quadro ocupada pelo círculo; o resto é margem transparente (a bandeja escala o quadro todo).
+const ESCALA: f64 = 0.8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Estado { Sincronizando, EmDia, Pausado, Offline, Erro }
@@ -67,8 +69,8 @@ pub fn desenhar(e: Estado, lado: u32) -> Vec<u8> {
             let (mut acc, mut cobertura) = ([0f64; 3], 0f64);
             for sy in 0..SS {
                 for sx in 0..SS {
-                    let x = (pxx as f64 + (sx as f64 + 0.5) / SS as f64) / n as f64;
-                    let y = (py as f64 + (sy as f64 + 0.5) / SS as f64) / n as f64;
+                    let x = 0.5 + ((pxx as f64 + (sx as f64 + 0.5) / SS as f64) / n as f64 - 0.5) / ESCALA;
+                    let y = 0.5 + ((py as f64 + (sy as f64 + 0.5) / SS as f64) / n as f64 - 0.5) / ESCALA;
                     if ((x - 0.5).powi(2) + (y - 0.5).powi(2)).sqrt() > 0.5 {
                         continue;
                     }
@@ -100,9 +102,10 @@ mod tests {
             let px = desenhar(e, 64);
             assert_eq!(px[3], 0, "canto deve ser transparente");
             let meio = |x: usize, y: usize| &px[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
-            assert_eq!(meio(32, 2)[3], 255, "borda do círculo opaca");
+            assert_eq!(meio(32, 2)[3], 0, "margem transparente");
+            assert_eq!(meio(32, 9)[3], 255, "borda do círculo opaca");
             let tinta = (0..64 * 64).filter(|i| px[i * 4 + 3] == 255 && px[i * 4..i * 4 + 3] != FUNDO).count();
-            assert!(tinta > 150, "{e:?} sem símbolo ({tinta} px)");
+            assert!(tinta > 100, "{e:?} sem símbolo ({tinta} px)");
         }
     }
     #[test]
