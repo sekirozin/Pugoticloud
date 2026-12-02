@@ -5,10 +5,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use futures_util::stream::{self, StreamExt};
 use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, fs::{self, File}, io::{Read, Write, Seek, SeekFrom}, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::{SystemTime, UNIX_EPOCH}};
 use unicode_normalization::UnicodeNormalization;
 
 const BLOCO: usize = 4 * 1024 * 1024;
+/// Arquivos reconciliados ao mesmo tempo (envio, download, conferência).
+const PARALELO: usize = 4;
 type R<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn agora() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() }
@@ -106,7 +110,7 @@ fn marca(m: &fs::Metadata) -> Option<String> {
     #[cfg(not(unix))] { Some(format!("{}:{mtime}",m.len())) }
 }
 
-pub struct Motor { db: Connection, raiz: PathBuf, avisados: Mutex<BTreeSet<String>>, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
+pub struct Motor { db: Connection, raiz: PathBuf, avisados: Mutex<BTreeSet<String>>, criando_pastas: tokio::sync::Mutex<()>, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
 impl Motor {
     pub fn abrir(db_path: &Path, raiz: &Path, servidor: Servidor, token: String, raiz_id: String, selecionadas: Vec<String>, painel: Painel, pausa: Arc<AtomicBool>) -> R<Self> {
         if !raiz.is_dir() || fs::symlink_metadata(raiz).map_err(err)?.file_type().is_symlink() {return Err("Pasta local ausente ou inválida; sincronização suspensa".into());}
@@ -118,7 +122,7 @@ impl Motor {
             let id=if marker.is_file(){fs::read_to_string(&marker).map_err(err)?}else{let id=uuid::Uuid::new_v4().to_string();let mut f=File::options().write(true).create_new(true).open(&marker).map_err(err)?;f.write_all(id.as_bytes()).map_err(err)?;f.sync_all().map_err(err)?;id};
             db.execute("INSERT INTO meta VALUES('raiz',?)",[id]).map_err(err)?;
         }}
-        Ok(Self{db,raiz:raiz.to_path_buf(),avisados:Mutex::new(BTreeSet::new()),servidor,token,raiz_id,selecionadas,painel,pausa})
+        Ok(Self{db,raiz:raiz.to_path_buf(),avisados:Mutex::new(BTreeSet::new()),criando_pastas:tokio::sync::Mutex::new(()),servidor,token,raiz_id,selecionadas,painel,pausa})
     }
     fn base(&self) -> R<BTreeMap<String,Base>> {
         let mut stmt=self.db.prepare("SELECT path,dados FROM base").map_err(err)?;
@@ -256,14 +260,19 @@ impl Motor {
         let v=n.versao_id.as_ref().ok_or("Arquivo sem versão")?;uuid::Uuid::parse_str(v).map_err(err)?;
         self.servidor.api(Method::GET,&format!("/api/desktop/nos/{}/manifesto/{v}",n.id),Some(&self.token),None).await
     }
-    async fn pais(&self,path:&str,remotos:&mut BTreeMap<String,No>)->R<String> {
+    /// Garante as pastas do caminho na nuvem. Envios paralelos para a mesma pasta nova: o primeiro cria,
+    /// os outros esperam a trava e encontram a pasta no mapa.
+    async fn pais(&self,path:&str,remotos:&RefCell<BTreeMap<String,No>>)->R<String> {
         let mut pai=self.raiz_id.clone();let mut prefixo=String::new();let partes:Vec<_>=path.split('/').collect();
         for nome in &partes[..partes.len()-1] {prefixo=if prefixo.is_empty(){nome.to_string()}else{format!("{prefixo}/{nome}")};
-            if let Some(n)=remotos.get(&prefixo){if n.tipo!="pasta" {return Err("Arquivo ocupa o caminho de uma pasta".into())}pai=n.id.clone();}
-            else {let n:No=self.servidor.api(Method::POST,&format!("/api/nos/{pai}/pastas"),Some(&self.token),Some(json!({"nome":nome}))).await?;pai=n.id.clone();self.gravar(&prefixo,&n,String::new())?;remotos.insert(prefixo.clone(),n);}
+            let existente=|| -> R<Option<String>> {match remotos.borrow().get(&prefixo){Some(n) if n.tipo!="pasta"=>Err("Arquivo ocupa o caminho de uma pasta".into()),Some(n)=>Ok(Some(n.id.clone())),None=>Ok(None)}};
+            if let Some(id)=existente()? {pai=id;continue}
+            let _trava=self.criando_pastas.lock().await;
+            if let Some(id)=existente()? {pai=id;continue}
+            let n:No=self.servidor.api(Method::POST,&format!("/api/nos/{pai}/pastas"),Some(&self.token),Some(json!({"nome":nome}))).await?;pai=n.id.clone();self.gravar(&prefixo,&n,String::new())?;remotos.borrow_mut().insert(prefixo.clone(),n);
         }Ok(pai)
     }
-    async fn enviar(&self,path:&str,c:&Conteudo,base:Option<&Base>,remotos:&mut BTreeMap<String,No>)->R<(No,bool)> {
+    async fn enviar(&self,path:&str,c:&Conteudo,base:Option<&Base>,remotos:&RefCell<BTreeMap<String,No>>)->R<(No,bool)> {
         let pai=self.pais(path,remotos).await?;let nome=path.rsplit('/').next().unwrap();let assinatura=c.assinatura();
         let salvo:Option<String>=self.db.query_row("SELECT dados FROM pendente WHERE path=?",[path],|r|r.get(0)).optional().map_err(err)?;
         let mut p:Option<Pendente>=salvo.map(|s|serde_json::from_str(&s)).transpose().map_err(err)?;
@@ -324,8 +333,8 @@ impl Motor {
         let _=fs::remove_file(temp);self.gravar(path,n,ler_conteudo(&dst,&self.pausa)?.assinatura())?;self.db.execute("DELETE FROM downloads WHERE path=?",[path]).map_err(err)?;evento(&self.painel,format!("Baixado e verificado: {path}"));Ok(())
     }
     async fn excluir_remoto(&self,n:&No)->R<()> {let _:Value=self.servidor.api(Method::POST,&format!("/api/desktop/nos/{}/excluir",n.id),Some(&self.token),Some(json!({"paiId":n.pai_id,"nome":n.nome,"versaoId":n.versao_id}))).await?;Ok(())}
-    async fn reconciliar_arquivo(&self,p:&String,locais:&BTreeMap<String,Local>,remotos:&mut BTreeMap<String,No>,base:&BTreeMap<String,Base>)->R<()> {
-let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
+    async fn reconciliar_arquivo(&self,p:&String,locais:&BTreeMap<String,Local>,remotos:&RefCell<BTreeMap<String,No>>,base:&BTreeMap<String,Base>)->R<()> {
+let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.get(p);
             if local.is_some_and(|l|l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo=="pasta") {
                 if local.is_some_and(|l|!l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo!="pasta"){return Err(format!("Conflito entre arquivo e pasta: {p}"))}return Ok(());
             }
@@ -344,9 +353,9 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
                     }
                 },
                 (Some(l),None)=>{let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
-                    else {let (n,conflito)=self.enviar(p,c,None,remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.insert(p.clone(),n);}
+                    else {let (n,conflito)=self.enviar(p,c,None,remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.borrow_mut().insert(p.clone(),n);}
                 },
-                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.remove(p);evento(&self.painel,format!("Movido à lixeira remota: {p}"));}else{self.baixar(p,&n,None).await?;}},
+                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.borrow_mut().remove(p);evento(&self.painel,format!("Movido à lixeira remota: {p}"));}else{self.baixar(p,&n,None).await?;}},
                 (None,None)=>{self.esquecer(p)?;},
             }
         
@@ -359,7 +368,7 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
         let descoberta:Value=self.servidor.api(Method::GET,"/api/desktop/config",None,None).await?;
         if descoberta["sincronizacao"]!=1 {return Err("Este servidor ainda precisa da atualização de sincronização desktop".into())}
         progresso(&self.painel,"verificando","Inventário",0,0);
-        let (mut remotos,ignorados_remotos)=self.remotos().await?;
+        let (remotos,ignorados_remotos)=self.remotos().await?;
         let prefixos:Vec<String>=if self.selecionadas.contains(&self.raiz_id){vec![String::new()]}else{self.selecionadas.iter().map(|id|remotos.iter().find(|(_,n)|&n.id==id).map(|(p,_)|p.clone()).ok_or_else(||"Pasta selecionada ausente na nuvem; confira a seleção".to_string())).collect::<R<_>>()?};
         let escolhido=|p:&str|prefixos.iter().any(|x|x.is_empty()||p==x||p.starts_with(&format!("{x}/")));
         let (locais,mut ignorados)=self.varrer()?;ignorados.extend(ignorados_remotos);let base=self.base()?;
@@ -368,15 +377,20 @@ let local=locais.get(p);let remoto=remotos.get(p).cloned();let b=base.get(p);
         // Arquivos primeiro. Pastas vazias são reconciliadas depois, de baixo para cima.
         // Falha num arquivo vai para a Atividade e o ciclo segue; só erros gerais (rede, servidor, sessão,
         // pausa, pasta local) interrompem.
+        // PARALELO arquivos por vez: a latência do servidor domina (3 chamadas por envio).
         let mut falhas=0usize;
-        for p in &paths {continuar(&self.pausa)?;
-            if let Err(e)=self.reconciliar_arquivo(p,&locais,&mut remotos,&base).await {
+        let rem=RefCell::new(remotos);
+        {let (rem,locais_r,base_r)=(&rem,&locais,&base);
+         let mut fila=stream::iter(paths.iter()).map(|p| async move {(p,self.reconciliar_arquivo(p,locais_r,rem,base_r).await)}).buffer_unordered(PARALELO);
+         while let Some((p,r))=fila.next().await {continuar(&self.pausa)?;
+            if let Err(e)=r {
                 if erro_geral(&e) {return Err(e)}
                 falhas+=1; evento(&self.painel,format!("Falha em {p}: {e}"));
             }
-        }
+         }}
+        let mut remotos=rem.into_inner();
         // Criar pastas locais novas na nuvem, incluindo pastas vazias.
-        for p in &paths {if locais.get(p).is_some_and(|l|l.pasta)&&!remotos.contains_key(p)&&!base.contains_key(p){let fake=format!("{p}/.placeholder");self.pais(&fake,&mut remotos).await?;}}
+        for p in &paths {if locais.get(p).is_some_and(|l|l.pasta)&&!remotos.contains_key(p)&&!base.contains_key(p){let fake=format!("{p}/.placeholder");let r=RefCell::new(std::mem::take(&mut remotos));let x=self.pais(&fake,&r).await;remotos=r.into_inner();x?;}}
         let mut dirs:Vec<_>=paths.iter().filter(|p|locais.get(*p).is_some_and(|l|l.pasta)||remotos.get(*p).is_some_and(|n|n.tipo=="pasta")||base.get(*p).is_some_and(|b|b.remoto.tipo=="pasta")).cloned().collect();dirs.sort_by_key(|p|std::cmp::Reverse(p.split('/').count()));
         for p in dirs {continuar(&self.pausa)?;let dst=caminho_seguro(&self.raiz,&p)?;let n=remotos.get(&p);let b=base.get(&p);
             match (dst.is_dir(),n) {

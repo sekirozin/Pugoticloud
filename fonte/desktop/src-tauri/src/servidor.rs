@@ -93,7 +93,9 @@ impl Servidor {
             url: normalizar(endereco)?,
             client: Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(20))
+                // O Zima com disco saturado leva mais de 1 min em consultas grandes (feed com centenas de
+                // itens); 20 s fazia o ciclo desistir sempre da mesma chamada.
+                .timeout(Duration::from_secs(120))
                 .connect_timeout(Duration::from_secs(10))
                 .user_agent("Pugoticloud-Desktop/0.4.0")
                 .build()

@@ -26,4 +26,9 @@ async fn dois_clientes_offline_conflito_exclusao_retomada_e_bytes(){
  let inv:Value=a.servidor.api(Method::GET,"/api/desktop/inventario",Some(token),None).await.unwrap();let pasta=inv["itens"].as_array().unwrap().iter().find(|n|n["nome"]=="Renomeada").unwrap()["id"].as_str().unwrap().to_string();
  let _:Value=a.servidor.api(Method::POST,"/api/excluir",Some(token),Some(json!({"ids":[pasta]}))).await.unwrap();a.ciclo().await.unwrap();b.ciclo().await.unwrap();assert!(!pb.join("Renomeada/grande.bin").exists());assert!(!pa.join("Renomeada/grande.bin").exists());
  let _:Value=a.servidor.api(Method::POST,"/api/lixeira/restaurar",Some(token),Some(json!({"ids":[pasta]}))).await.unwrap();a.ciclo().await.unwrap();b.ciclo().await.unwrap();assert_eq!(fs::read(pb.join("Renomeada/grande.bin")).unwrap(),dados);assert_eq!(fs::read(pa.join("Renomeada/grande.bin")).unwrap(),dados);
+ // Envios paralelos para a mesma pasta nova: uma pasta só, sem cópias de conflito.
+ fs::create_dir_all(pa.join("Nova/Sub")).unwrap();for i in 0..20 {fs::write(pa.join(format!("Nova/Sub/f{i}.txt")),format!("conteúdo {i}")).unwrap();}
+ a.ciclo().await.unwrap();b.ciclo().await.unwrap();for i in 0..20 {assert_eq!(fs::read_to_string(pb.join(format!("Nova/Sub/f{i}.txt"))).unwrap(),format!("conteúdo {i}"));}
+ let inv:Value=a.servidor.api(Method::GET,"/api/desktop/inventario",Some(token),None).await.unwrap();let nomes:Vec<&str>=inv["itens"].as_array().unwrap().iter().map(|n|n["nome"].as_str().unwrap()).collect();
+ assert_eq!(nomes.iter().filter(|n|**n=="Nova").count(),1);assert_eq!(nomes.iter().filter(|n|**n=="Sub").count(),1);assert!(!nomes.iter().any(|n|(n.starts_with('f')&&n.contains("conflito"))||n.contains("(2)")),"{nomes:?}");assert_eq!(nomes.iter().filter(|n|n.starts_with('f')&&n.ends_with(".txt")).count(),20);
 }

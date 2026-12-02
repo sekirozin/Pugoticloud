@@ -3261,6 +3261,7 @@ dependencies = [
 name = "pugoticloud-desktop"
 version = "0.4.0"
 dependencies = [
+ "futures-util",
  "keyring",
  "notify",
  "reqwest 0.12.28",
