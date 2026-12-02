@@ -564,3 +564,71 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
   .pugotitext-leitura { padding: 14px; }
   .pugotitext[data-modo="lado"] .pugotitext-corpo { flex-direction: column; }
 }
+
+/* ---------- leitores de documentos (PDF, planilha, Word) ---------- */
+.leitor-doc { position: fixed; inset: 0; z-index: 75; display: flex; flex-direction: column; background: var(--fundo); }
+.leitor-doc-barra { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; background: var(--painel); border-bottom: 1px solid var(--borda); }
+.leitor-doc-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ic-tipo svg.ic-planilha, svg.ic.ic-planilha { color: #1e8e4e; }
+.ic-tipo svg.ic-documento, svg.ic.ic-documento { color: #2b6cd9; }
+.ic-tipo svg.ic-pdf, svg.ic.ic-pdf { color: var(--c-pdf); }
+
+/* PDF */
+.leitor-pdf { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pdf-barra { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 12px; background: var(--painel); border-bottom: 1px solid var(--borda); }
+.pdf-barra button.icone[aria-pressed="true"] { background: var(--acento-suave); color: var(--acento); }
+.pdf-pagina { display: flex; align-items: center; gap: 4px; }
+.pdf-pagina input { width: 4.5em; text-align: center; padding: 4px 6px; }
+.pdf-zoom { min-width: 4.5em; color: var(--texto); }
+.pdf-sep { width: 1px; height: 22px; background: var(--borda); margin: 0 6px; }
+.pdf-busca { display: flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 4px 0 10px; border: 1px solid var(--borda); border-radius: 999px; background: var(--painel2); color: var(--suave); }
+.pdf-busca input { border: 0; background: transparent; padding: 6px 4px; width: 14em; }
+.pdf-busca input:focus-visible { outline: none; }
+.pdf-corpo { flex: 1; min-height: 0; display: flex; }
+.pdf-sumario { width: 280px; flex: none; overflow: auto; padding: 10px; border-right: 1px solid var(--borda); background: var(--painel); font-size: 0.88rem; }
+.pdf-sumario ul { list-style: none; margin: 0; padding-left: 12px; }
+.pdf-sumario > ul { padding-left: 0; }
+.pdf-sumario button.texto { color: var(--texto); text-align: left; white-space: normal; padding: 4px 6px; justify-content: flex-start; width: 100%; }
+.pdf-sumario button.texto:hover { background: var(--hover); }
+.pdf-area { flex: 1; min-width: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 14px; background: color-mix(in srgb, var(--fundo) 85%, #000); }
+.pdf-pagina-folha { position: relative; flex: none; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / 25%); }
+.pdf-pagina-folha canvas { display: block; width: 100%; height: 100%; }
+.textLayer .pdf-destaque { background: rgb(255 213 0 / 45%); border-radius: 2px; }
+/* camada de texto do pdf.js (de pdfjs-dist/web/pdf_viewer.css, só o necessário para selecionar e copiar) */
+.textLayer { position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer span[role="img"] { user-select: none; cursor: default; }
+.textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 75%); }
+.textLayer br::selection { background: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.textLayer.selecting .endOfContent { top: 0; }
+
+/* planilha */
+.leitor-planilha { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.planilha-tabela { flex: 1; overflow: auto; background: var(--painel); }
+.leitor-planilha table { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+.leitor-planilha th, .leitor-planilha td { border-right: 1px solid var(--borda); border-bottom: 1px solid var(--borda); padding: 3px 8px; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.leitor-planilha td.numero { text-align: right; font-variant-numeric: tabular-nums; }
+.leitor-planilha thead th { position: sticky; top: 0; z-index: 2; background: var(--painel2); color: var(--suave); font-weight: 600; text-align: center; }
+.leitor-planilha tbody th { position: sticky; left: 0; z-index: 1; background: var(--painel2); color: var(--suave); font-weight: 500; text-align: right; min-width: 3em; }
+.leitor-planilha thead th.canto { left: 0; z-index: 3; }
+.planilha-mais { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.planilha-aviso { padding: 0 12px 12px; }
+.planilha-abas { display: flex; gap: 2px; overflow-x: auto; padding: 0 8px; background: var(--painel2); border-top: 1px solid var(--borda); }
+.planilha-abas button { border: 0; border-radius: 0 0 8px 8px; background: transparent; color: var(--suave); padding: 6px 14px; }
+.planilha-abas button.atual { background: var(--painel); color: var(--acento); font-weight: 600; box-shadow: inset 0 2px 0 var(--acento); }
+
+/* Word */
+.leitor-word { flex: 1; overflow: auto; padding: 24px 16px 48px; background: color-mix(in srgb, var(--fundo) 85%, #000); }
+.word-pagina { max-width: 820px; margin: 0 auto; padding: 56px 64px; background: #fff; color: #1d2230; box-shadow: 0 2px 12px rgb(0 0 0 / 25%); line-height: 1.55; font-family: Calibri, Carlito, 'Segoe UI', system-ui, sans-serif; overflow-wrap: anywhere; }
+.word-pagina h1, .word-pagina h2, .word-pagina h3 { margin: 1em 0 0.4em; color: #1d2230; }
+.word-pagina p { margin: 0 0 0.7em; }
+.word-pagina table { border-collapse: collapse; margin: 0.8em 0; }
+.word-pagina td, .word-pagina th { border: 1px solid #c8ccd6; padding: 4px 8px; vertical-align: top; }
+.word-pagina img { max-width: 100%; height: auto; }
+.word-pagina a { color: #1f5fd1; }
+.word-aviso { max-width: 820px; margin: 10px auto 0; }
+@media (max-width: 760px) { .word-pagina { padding: 24px 18px; } .pdf-busca { margin-left: 0; width: 100%; } .pdf-sumario { position: absolute; z-index: 5; height: 100%; } }

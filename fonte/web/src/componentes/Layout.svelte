@@ -12,6 +12,7 @@
   import PainelEnvios from './PainelEnvios.svelte';
   import Previa from './Previa.svelte';
   import Pugotitext from './Pugotitext.svelte';
+  import Documento from './Documento.svelte';
   import Detalhes from './Detalhes.svelte';
   import DialogoMover from './DialogoMover.svelte';
   import Menu from './Menu.svelte';
@@ -105,5 +106,6 @@
 {#if ui.detalhes}<Detalhes />{/if}
 {#if ui.mover}<DialogoMover />{/if}
 {#if ui.previa}<Previa />{/if}
+{#if ui.documento}{#key ui.documento.no.id}<Documento />{/key}{/if}
 {#if ui.editor}{#key ui.editor.no.id}<Pugotitext />{/key}{/if}
 <Menu />

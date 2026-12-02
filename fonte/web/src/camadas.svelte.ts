@@ -6,8 +6,8 @@ import { untrack } from 'svelte';
 import { app } from './estado.svelte.ts';
 import { ui } from './ui.svelte.ts';
 
-export type Camada = 'mover' | 'detalhes' | 'previa' | 'editor';
-const CAMADAS: Camada[] = ['mover', 'detalhes', 'previa', 'editor'];
+export type Camada = 'mover' | 'detalhes' | 'previa' | 'documento' | 'editor';
+const CAMADAS: Camada[] = ['mover', 'detalhes', 'previa', 'documento', 'editor'];
 
 /** Ordem em que as janelas abriram; cada uma corresponde a uma entrada nossa no histórico. */
 const pilha: Camada[] = [];
@@ -67,6 +67,7 @@ export function iniciarCamadas() {
         ui.previa = null;
         ui.detalhes = null;
         ui.mover = null;
+        ui.documento = null;
         ui.menu = null;
         if (ui.editor) empilhar('editor'); // editor continua aberto e fechável pelo Voltar
       });

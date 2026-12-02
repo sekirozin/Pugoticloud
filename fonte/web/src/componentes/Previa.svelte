@@ -1,6 +1,7 @@
 <script lang="ts">
   import { type No } from '../api.ts';
-  import { baixarUrl } from '../acoes.ts';
+  import { abrirLeitor, baixarUrl } from '../acoes.ts';
+  import { tipoDocumento } from '../documentos.ts';
   import { avisarErro, avisos, mensagemErro } from '../avisos.svelte.ts';
   import { bytes, genero } from '../formato.ts';
   import { ui } from '../ui.svelte.ts';
@@ -68,6 +69,9 @@
     else if (e.key === 'ArrowLeft') ir(-1);
   }
   const iconeDe = (n: No) => genero(n);
+  // Leitor de PDF/planilha/Word só para arquivos da conta (a página pública não tem sessão para o leitor baixar).
+  const leitor = $derived(!p.blob && p.url(no, false).startsWith('/api/nos/') && tipoDocumento(no) !== null);
+  function abrirNoLeitor() { const n = no; ui.previa = null; abrirLeitor(n); }
 </script>
 
 <svelte:window onkeydown={tecla} />
@@ -87,7 +91,10 @@
       <div class="coluna sem-previa">
         <Icone nome={iconeDe(no)} tam="g" />
         <p>Sem prévia para este tipo de arquivo ({bytes(no.tamanho)}).</p>
-        <button class="primario" onclick={baixar}><Icone nome="baixar" tam="p" /> Baixar</button>
+        <div class="linha">
+          {#if leitor}<button class="primario" onclick={abrirNoLeitor}><Icone nome="olho" tam="p" /> Abrir no leitor</button>{/if}
+          <button class:primario={!leitor} onclick={baixar}><Icone nome="baixar" tam="p" /> Baixar</button>
+        </div>
       </div>
     {:else if g === 'texto'}
       {#if texto === null}<p>Carregando…</p>{:else}<pre>{texto}</pre>{/if}

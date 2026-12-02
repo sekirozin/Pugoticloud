@@ -58,7 +58,7 @@ export function plural(n: number, palavra: string, pl = palavra + 's'): string {
 }
 
 /** Tipo visual de um arquivo pelo mime/extensão, para ícone e prévia. */
-export type Genero = 'pasta' | 'imagem' | 'video' | 'audio' | 'pdf' | 'texto' | 'arquivo';
+export type Genero = 'pasta' | 'imagem' | 'video' | 'audio' | 'pdf' | 'planilha' | 'documento' | 'texto' | 'arquivo';
 export function genero(no: { tipo: string; nome: string; mime: string | null }): Genero {
   if (no.tipo === 'pasta') return 'pasta';
   const m = no.mime ?? '';
@@ -67,6 +67,8 @@ export function genero(no: { tipo: string; nome: string; mime: string | null }):
   if (m.startsWith('video/') || /^(mp4|webm|mkv|mov)$/.test(ext)) return 'video';
   if (m.startsWith('audio/') || /^(mp3|ogg|wav|flac|m4a|opus)$/.test(ext)) return 'audio';
   if (m === 'application/pdf' || ext === 'pdf') return 'pdf';
+  if (/^(xlsx|xlsm|xlsb|xls|ods|fods)$/.test(ext) || m.includes('spreadsheet') || m === 'application/vnd.ms-excel') return 'planilha';
+  if (/^(docx|docm|dotx|doc|odt|rtf)$/.test(ext) || m.includes('wordprocessing') || m === 'application/msword') return 'documento';
   if (m.startsWith('text/') || /^(txt|md|json|csv|log|ts|js|py|rs|toml|ya?ml|ini|sh)$/.test(ext)) return 'texto';
   return 'arquivo';
 }

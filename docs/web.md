@@ -52,6 +52,18 @@ Arquivos de texto e código (`.txt`, `.md`, `.py`, `.json`, `.sh`… e mime `tex
 - **CSP:** o CodeMirror injeta `<style>`, que `style-src 'self'` bloqueia. O editor é montado num Shadow DOM, onde ele usa folhas de estilo construídas (`adoptedStyleSheets`), permitidas pela CSP; as variáveis de tema atravessam a fronteira. Teste no Chromium sem nenhuma violação.
 - **Exceção ao "sem `{@html}`":** só no Pugotitext, para o HTML de `markdown.ts` (todo texto escapado, apenas tags fixas, links só http/https/mailto, cores como classe `.md-cor-*`) e para `realcarCodigo` do editor (código escapado em `<span class="tok-*">`). Testes em `test/markdown.test.ts`.
 
+## Leitores de PDF, planilhas e Word (somente leitura)
+
+Duplo clique (ou "Abrir no leitor" no menu e na prévia) abre o leitor certo numa janela cheia; Voltar/Esc fecha. Cada leitor é um pedaço separado do JS, baixado só ao abrir (o app principal não cresceu).
+
+| Tipo | Arquivos | Biblioteca | Observações |
+| --- | --- | --- | --- |
+| PDF | `.pdf` | `pdfjs-dist` 5.4.624 (a mesma versão do leitor do Pugotiread) | Lido por partes (Range de 64 KiB) direto da nuvem; páginas desenhadas sob demanda ao rolar, até 14 canvases e 16 Mpx por canvas; camada de texto para selecionar/copiar; ir para página; zoom (botões, Ctrl +/−/0, Ctrl+roda); busca no texto (Ctrl+F, sem acento, destaque); sumário. `isEvalSupported: false` por causa da CSP. Sem senha de PDF e sem imagens JPEG 2000 (precisariam de WebAssembly). Nada é salvo no Read. |
+| Planilha | `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | SheetJS CE 0.20.3 (Apache-2.0) | Abas, colunas A/B/C…, linhas numeradas, cabeçalho fixo; valores já formatados como no arquivo (fórmulas não são recalculadas); 500 linhas por vez com "Mostrar mais"; até 200 colunas. |
+| Word | `.docx` `.docm` `.dotx` | mammoth 1.13 (BSD-2) + DOMPurify 3.5 (Apache-2.0) | HTML semântico (títulos, listas, tabelas, negrito, imagens embutidas). O DOMPurify remove script/style/formulários e links `javascript:`; links externos abrem com `noopener noreferrer`; imagens só `data:`. `.doc` antigo não tem leitor (só baixar). |
+
+Planilhas e Word são lidos inteiros no navegador, até 60 MiB. O SheetJS não está no registro do npm (a versão de lá, 0.18.5, tem vulnerabilidade conhecida). O pacote oficial está em `web/pacotes/xlsx-0.20.3.tgz`, com SHA-256 `8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8`, baixado de cdn.sheetjs.com, sem dependências nem scripts de instalação. As classes CSS dos leitores usam o prefixo `leitor-` porque a lista usa o tipo do arquivo (`pdf`, `planilha`, `documento`) como classe do ícone.
+
 ## Comportamentos
 
 - **Botão Voltar (navegador ou mouse) e janelas** (`camadas.svelte.ts`): editor, prévia, detalhes e mover ganham, ao abrir, uma entrada no histórico com a mesma URL. Voltar fecha a janela de cima e não troca a página por trás. O editor com alterações pergunta antes (Cancelar mantém aberto e devolve a entrada). Fechar pelo X/Esc retira a entrada, então não sobram passos vazios. Mudar de página fecha prévia, detalhes, mover e menu. `estado.svelte.ts` só troca a rota quando a URL muda. Com uma janela modal aberta, atalhos globais (Ctrl+Y da busca) não disparam; no editor, Ctrl+Y é refazer.
@@ -64,7 +76,7 @@ Arquivos de texto e código (`.txt`, `.md`, `.py`, `.json`, `.sh`… e mime `tex
 
 ## Verificação feita em 01/12/2026
 
-`check` com 0 erros e 0 avisos, `build` ok, 19 testes do web e 14 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
+`check` com 0 erros e 0 avisos, `build` ok, 22 testes do web e 14 do servidor aprovados. O teste de navegador (Playwright/Chromium, servidor local descartável na porta 3179) cobriu:
 
 - criar pastas, enviar 3 arquivos (um de 8,6 MB) e reenviar gerando versão;
 - prévia de texto e imagem com navegação por setas;

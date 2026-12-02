@@ -1,6 +1,7 @@
 // Estado das camadas sobrepostas (prévia, painel de detalhes, mover e menu de contexto).
 import { type No } from './api.ts';
 import { type NomeIcone } from './Icone.svelte';
+import { type TipoDocumento } from './documentos.ts';
 
 export type Aba = 'info' | 'versoes' | 'links' | 'compartilhar';
 
@@ -30,6 +31,8 @@ export const ui = $state({
   detalhes: null as { no: No; aba: Aba; dono: boolean } | null,
   mover: null as { ids: string[]; origem: string | null } | null,
   menu: null as { x: number; y: number; itens: ItemMenu[] } | null,
+  /** leitor de PDF, planilha ou Word (somente leitura) */
+  documento: null as { no: No; tipo: TipoDocumento } | null,
   /** arquivo de texto aberto no Pugotitext */
   editor: null as { no: No; somenteLeitura: boolean } | null,
   /** área de transferência interna (Ctrl+C / Ctrl+X → Ctrl+V) */

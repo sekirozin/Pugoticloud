@@ -5,6 +5,7 @@ import { avisar, avisarErro, confirmar, perguntar } from './avisos.svelte.ts';
 import { nomeInvalido, plural } from './formato.ts';
 import { ui, type Aba, type ItemMenu } from './ui.svelte.ts';
 import { editavel, salvarTexto } from './texto.ts';
+import { tipoDocumento } from './documentos.ts';
 
 export function recarregar() { app.versao++; }
 
@@ -75,10 +76,18 @@ export function abrirEditor(no: No, escrita: boolean) {
   ui.editor = { no, somenteLeitura: !escrita };
 }
 
-/** Abre um arquivo: texto vai para o Pugotitext; o resto, para a prévia. */
+/** Abre um arquivo: texto vai para o Pugotitext; PDF, planilha e Word para o leitor; o resto, para a prévia. */
 export function abrirArquivo(lista: No[], no: No, escrita: boolean) {
+  const tipo = tipoDocumento(no);
   if (editavel(no)) abrirEditor(no, escrita);
+  else if (tipo) ui.documento = { no, tipo };
   else abrirPrevia(lista, no);
+}
+
+export function abrirLeitor(no: No): boolean {
+  const tipo = tipoDocumento(no);
+  if (tipo) ui.documento = { no, tipo };
+  return !!tipo;
 }
 
 const sugestaoNome = (nomes: Set<string>) => {
@@ -152,6 +161,7 @@ export function menuItem(no: No, lista: No[], o: { escrita: boolean; dono: boole
   if (no.tipo === 'pasta') m.push({ rotulo: 'Abrir', icone: 'pasta', acao: () => navegar({ tela: 'pasta', id: no.id }) });
   else {
     if (editavel(no)) m.push({ rotulo: o.escrita ? 'Editar no Pugotitext' : 'Abrir no Pugotitext', icone: 'texto', acao: () => abrirEditor(no, o.escrita) });
+    if (tipoDocumento(no)) m.push({ rotulo: 'Abrir no leitor', icone: 'olho', acao: () => abrirLeitor(no) });
     m.push({ rotulo: 'Visualizar', icone: 'info', acao: () => abrirPrevia(lista, no) });
     m.push({ rotulo: 'Baixar', icone: 'baixar', acao: () => baixar(no) });
   }

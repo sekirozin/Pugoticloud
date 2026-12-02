@@ -15,5 +15,11 @@
     "svelte-check": "^4",
     "typescript": "^5.9.3",
     "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.0",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "5.4.624",
+    "xlsx": "file:pacotes/xlsx-0.20.3.tgz"
   }
 }
