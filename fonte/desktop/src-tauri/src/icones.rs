@@ -1,9 +1,9 @@
-//! Ícones da bandeja desenhados em código: círculo com a cor de fundo do app e, no meio, o símbolo do
+//! Ícones da bandeja desenhados em código: círculo roxo e, no meio, o símbolo branco do
 //! estado (como o cliente Nextcloud). Antisserrilhado por supersampling 4×4.
 
-pub const FUNDO: [u8; 3] = [0xa9, 0xed, 0xcd];
-const TINTA: [u8; 3] = [0x15, 0x3a, 0x2c];
-const ALERTA: [u8; 3] = [0xc9, 0x2a, 0x2f];
+pub const FUNDO: [u8; 3] = [0x5b, 0x21, 0xb6];
+const TINTA: [u8; 3] = [0xff, 0xff, 0xff];
+const ALERTA: [u8; 3] = [0xff, 0xff, 0xff];
 /// Fração do quadro ocupada pelo círculo; o resto é margem transparente (a bandeja escala o quadro todo).
 const ESCALA: f64 = 0.8;
 
