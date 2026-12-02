@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import { app, navegar, sair } from '../estado.svelte.ts';
+  import { app, sair } from '../estado.svelte.ts';
   import { temPendentes } from '../envios.svelte.ts';
   import { confirmar } from '../avisos.svelte.ts';
   import Icone from '../Icone.svelte';
@@ -15,48 +14,12 @@
   import DialogoMover from './DialogoMover.svelte';
   import Menu from './Menu.svelte';
   import MenuUsuario from './MenuUsuario.svelte';
+  import BuscaGlobal from './BuscaGlobal.svelte';
   import { ui, TIPO_IDS } from '../ui.svelte.ts';
   import { moverPara } from '../acoes.ts';
 
   let menuAberto = $state(false);
-  let texto = $state(app.rota.tela === 'busca' ? app.rota.q : '');
-
-  // Trocar de tela fecha menu lateral, menu de contexto e prévia.
   $effect(() => { void app.rota; menuAberto = false; ui.menu = null; ui.previa = null; });
-  let campoBusca = $state<HTMLInputElement | null>(null);
-
-  // Mantém o campo em dia quando a rota muda por fora (voltar/avançar, links); não mexe enquanto se digita.
-  $effect(() => {
-    const r = app.rota;
-    untrack(() => {
-      if (r.tela !== 'busca') { if (document.activeElement !== campoBusca) texto = ''; }
-      else if (texto.trim() !== r.q) texto = r.q;
-    });
-  });
-
-  // Busca enquanto digita (250 ms), como na versão em produção; vazio volta para Meus arquivos.
-  let espera: ReturnType<typeof setTimeout> | undefined;
-  function digitou() {
-    clearTimeout(espera);
-    espera = setTimeout(irBusca, 250);
-  }
-  function irBusca() {
-    const q = texto.trim();
-    if (q) navegar({ tela: 'busca', q }, app.rota.tela === 'busca');
-    else if (app.rota.tela === 'busca') navegar({ tela: 'pasta', id: null });
-  }
-  function buscar(e: Event) {
-    e.preventDefault();
-    clearTimeout(espera);
-    irBusca();
-  }
-  function teclaBusca(e: KeyboardEvent) {
-    if (e.key === 'Escape') { e.preventDefault(); campoBusca?.blur(); }
-  }
-  function atalho(e: KeyboardEvent) {
-    if (e.defaultPrevented || (e.target as Element).closest('input, textarea, select, [contenteditable]')) return;
-    if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); campoBusca?.focus(); }
-  }
   async function pedirSair() {
     if (temPendentes() && !(await confirmar('Sair agora?', 'Há envios em andamento que serão interrompidos.', 'Sair', true))) return;
     await sair();
@@ -82,18 +45,13 @@
   }
 </script>
 
-<svelte:window onbeforeunload={antesDeFechar} onkeydown={atalho} />
+<svelte:window onbeforeunload={antesDeFechar} />
 
 <div class="layout">
   <header class="topo">
     <button class="icone menu-movel" title="Menu" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
     <a class="marca-app" href="/"><img src="/icone.svg" alt="" /><span>Pugoticloud</span></a>
-    <form class="busca" role="search" onsubmit={buscar}>
-      <Icone nome="busca" tam="p" />
-      <input bind:this={campoBusca} type="search" placeholder="Buscar arquivos e pastas" aria-label="Buscar"
-        bind:value={texto} oninput={digitou} onkeydown={teclaBusca} />
-      <kbd>/</kbd>
-    </form>
+    <BuscaGlobal />
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
     <MenuUsuario aoSair={pedirSair} />
   </header>
