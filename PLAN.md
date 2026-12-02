@@ -2,6 +2,8 @@
 
 ## Estado atual
 
+01/12/2026: corrigido estado visual da engrenagem de Configurações no cabeçalho: fora de `/configuracoes` ficava com borda fixa e cor de destaque (`html[data-pugoti-paleta] a` sobrescrevia `.configuracoes-gatilho`, além de `.lateral a` e `.trilha a`). Agora fora de Configurações fica neutra e sem caixa igual à lupa, destacando borda/fundo/cor apenas com `aria-current="page"`; clicar novamente na engrenagem dentro de Configurações também volta para a tela anterior de arquivos. Check 0/0, 13 testes web, build e Chromium aprovados; prévia 3171 atualizada, sem deploy.
+
 01/12/2026: Aparência inclui modos Sistema/Claro/Escuro e paletas Lima/Laranja/Brasa/Neon/Volt/Selva/Ouro, mesmos tokens do pugoti-conta.js do Read/List, adaptados às variáveis Cloud (temas.css). Aplicação imediata, preferências locais pugoti-tema/pugoti-paleta, sincronização entre abas da mesma origem e acompanhamento do sistema. Não sincroniza ainda com preferences do Auth; UI informa salvamento neste navegador. Check/build e Chromium aprovados (14 combinações, persistência, sistema dinâmico e mobile); prévia 3171 atualizada, sem deploy.
 
 01/12/2026: lateral contextual em Configurações (Aparência, Dispositivos, Voltar aos arquivos); dispositivos usa /configuracoes/dispositivos, preservando /dispositivos como entrada compatível. Lateral de todo o Cloud inicia recolhida só com ícones, botão de três traços expande; rótulos acessíveis e títulos preservados. Mobile mantém faixa de ícones e expansão sobreposta. Check/build, 13 testes web e Chromium 1280/390/320 px aprovados (contexto, categoria ativa, reload, retorno, expansão e limites). Prévia nativa 3171 atualizada; sem deploy.

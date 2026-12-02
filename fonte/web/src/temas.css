@@ -9,8 +9,9 @@ html[data-pugoti-paleta] {
 }
 html[data-pugoti-tema="claro"] { --erro: #d93a4a; --ok: #1f9d63; --sombra: 0 8px 28px rgb(20 28 50 / 16%); }
 html[data-pugoti-tema="escuro"] { --erro: #e5566a; --ok: #3cc488; --sombra: 0 8px 28px rgb(0 0 0 / 50%); }
-html[data-pugoti-paleta] a { color: var(--pt-destaque-texto); }
-html[data-pugoti-paleta] .lateral a.atual { color: var(--pt-destaque-texto); }
+:where(html[data-pugoti-paleta]) a { color: var(--pt-destaque-texto); }
+html[data-pugoti-paleta] .lateral a.atual,
+html[data-pugoti-paleta] .configuracoes-gatilho[aria-current="page"] { color: var(--pt-destaque-texto); }
 .tema-modos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
 .tema-modos button[aria-pressed="true"] { background: var(--acento); color: var(--acento-texto); border-color: var(--acento); }
 .tema-paletas { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px; }

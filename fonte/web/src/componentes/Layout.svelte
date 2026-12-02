@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, sair } from '../estado.svelte.ts';
+  import { urlRota, type Rota } from '../rotas.ts';
   import { temPendentes } from '../envios.svelte.ts';
   import { confirmar } from '../avisos.svelte.ts';
   import Icone from '../Icone.svelte';
@@ -20,14 +21,22 @@
   import { moverPara } from '../acoes.ts';
 
   let menuAberto = $state(false);
-  $effect(() => { void app.rota; menuAberto = false; ui.menu = null; ui.previa = null; });
+  let ultimaRotaArquivos = $state<Rota>({ tela: 'pasta', id: null });
+  const atual = (t: string) => app.rota.tela === t;
+  const emConfiguracoes = $derived(app.rota.tela === 'configuracoes' || app.rota.tela === 'dispositivos');
+  const urlVoltar = $derived(urlRota(ultimaRotaArquivos));
+  $effect(() => {
+    const r = app.rota;
+    if (r.tela !== 'configuracoes' && r.tela !== 'dispositivos') ultimaRotaArquivos = r;
+    menuAberto = false;
+    ui.menu = null;
+    ui.previa = null;
+  });
   async function pedirSair() {
     if (temPendentes() && !(await confirmar('Sair agora?', 'Há envios em andamento que serão interrompidos.', 'Sair', true))) return;
     await sair();
   }
   const antesDeFechar = (e: BeforeUnloadEvent) => { if (temPendentes()) e.preventDefault(); };
-  const atual = (t: string) => app.rota.tela === t;
-  const emConfiguracoes = $derived(app.rota.tela === 'configuracoes' || app.rota.tela === 'dispositivos');
 
   // Arrastar itens para "Meus arquivos" move para a raiz.
   let alvoRaiz = $state(false);
@@ -56,14 +65,14 @@
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
     <div class="acoes-topo">
       <BuscaGlobal />
-      <a class="icone configuracoes-gatilho" href="/configuracoes" aria-label="Configurações" title="Configurações" aria-current={emConfiguracoes ? 'page' : undefined}><Icone nome="configuracoes" /></a>
+      <a class="icone configuracoes-gatilho" href={emConfiguracoes ? urlVoltar : '/configuracoes'} aria-label="Configurações" title={emConfiguracoes ? 'Voltar aos arquivos' : 'Configurações'} aria-current={emConfiguracoes ? 'page' : undefined}><Icone nome="configuracoes" /></a>
       <MenuUsuario aoSair={pedirSair} />
     </div>
   </header>
 
   <nav id="menu-lateral" class="lateral" class:aberta={menuAberto} aria-label={emConfiguracoes ? 'Configurações' : 'Navegação'}>
     {#if emConfiguracoes}
-      <a href="/" aria-label="Voltar aos arquivos" title="Voltar aos arquivos"><Icone nome="esq" /> <span class="lateral-rotulo">Voltar aos arquivos</span></a>
+      <a href={urlVoltar} aria-label="Voltar aos arquivos" title="Voltar aos arquivos"><Icone nome="esq" /> <span class="lateral-rotulo">Voltar aos arquivos</span></a>
       <h2 class="lateral-titulo">Configurações</h2>
       <a href="/configuracoes" class:atual={atual('configuracoes')} aria-current={atual('configuracoes') ? 'page' : undefined} aria-label="Aparência" title="Aparência"><Icone nome="grade" /> <span class="lateral-rotulo">Aparência</span></a>
       <a href="/configuracoes/dispositivos" class:atual={atual('dispositivos')} aria-current={atual('dispositivos') ? 'page' : undefined} aria-label="Dispositivos" title="Dispositivos"><Icone nome="dispositivo" /> <span class="lateral-rotulo">Dispositivos</span></a>

@@ -480,8 +480,9 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 
 .acoes-topo { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
 
-.configuracoes-gatilho { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid var(--borda); border-radius: 7px; color: var(--texto); flex: none; }
-.configuracoes-gatilho:hover, .configuracoes-gatilho[aria-current="page"] { background: var(--painel2); text-decoration: none; }
+.configuracoes-gatilho { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--suave); flex: none; }
+.configuracoes-gatilho:hover { background: var(--painel2); color: var(--texto); text-decoration: none; }
+.configuracoes-gatilho[aria-current="page"] { background: var(--acento-suave); border-color: var(--borda); color: var(--acento); text-decoration: none; }
 .configuracoes-pagina { max-width: 900px; }
 .configuracoes-secao { padding: 20px; margin-bottom: 20px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel); }
 .configuracoes-secao h2 { margin-bottom: 16px; }
