@@ -55,7 +55,7 @@
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
     <div class="acoes-topo">
       <BuscaGlobal />
-      <Configuracoes />
+      <a class="icone configuracoes-gatilho" href="/configuracoes" aria-label="Configurações" title="Configurações" aria-current={atual('configuracoes') ? 'page' : undefined}><Icone nome="configuracoes" /></a>
       <MenuUsuario aoSair={pedirSair} />
     </div>
   </header>
@@ -77,6 +77,8 @@
       <Lixeira />
     {:else if app.rota.tela === 'busca'}
       <Busca q={app.rota.q} />
+    {:else if app.rota.tela === 'configuracoes'}
+      <Configuracoes />
     {:else if app.rota.tela === 'dispositivos'}
       <Dispositivos />
     {/if}

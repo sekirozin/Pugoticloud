@@ -476,7 +476,10 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 @media (max-width: 640px) { .pesquisa-modal { padding: 12px; height: 100dvh; } }
 
 .acoes-topo { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
-.configuracoes-modal { width: min(420px, calc(100vw - 24px)); padding: 20px; color: var(--texto); background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; box-shadow: var(--sombra); }
-.configuracoes-modal::backdrop { background: rgb(0 0 0 / 60%); }
-.configuracoes-modal .cabecalho { margin-bottom: 20px; }
-.configuracoes-modal .conta-item { margin-top: 16px; }
+
+.configuracoes-gatilho { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid var(--borda); border-radius: 7px; color: var(--texto); flex: none; }
+.configuracoes-gatilho:hover, .configuracoes-gatilho[aria-current="page"] { background: var(--painel2); text-decoration: none; }
+.configuracoes-pagina { max-width: 900px; }
+.configuracoes-secao { padding: 20px; margin-bottom: 20px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel); }
+.configuracoes-secao h2 { margin-bottom: 16px; }
+.configuracoes-secao .campo { max-width: 360px; }
