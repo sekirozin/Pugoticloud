@@ -31,4 +31,16 @@ async fn dois_clientes_offline_conflito_exclusao_retomada_e_bytes(){
  a.ciclo().await.unwrap();b.ciclo().await.unwrap();for i in 0..20 {assert_eq!(fs::read_to_string(pb.join(format!("Nova/Sub/f{i}.txt"))).unwrap(),format!("conteúdo {i}"));}
  let inv:Value=a.servidor.api(Method::GET,"/api/desktop/inventario",Some(token),None).await.unwrap();let nomes:Vec<&str>=inv["itens"].as_array().unwrap().iter().map(|n|n["nome"].as_str().unwrap()).collect();
  assert_eq!(nomes.iter().filter(|n|**n=="Nova").count(),1);assert_eq!(nomes.iter().filter(|n|**n=="Sub").count(),1);assert!(!nomes.iter().any(|n|(n.starts_with('f')&&n.contains("conflito"))||n.contains("(2)")),"{nomes:?}");assert_eq!(nomes.iter().filter(|n|n.starts_with('f')&&n.ends_with(".txt")).count(),20);
+ // Pastas geradas (node_modules, build do Gradle) não sobem; as que já estão na nuvem não descem nem são apagadas.
+ fs::create_dir_all(pa.join("Proj/node_modules/lib")).unwrap();fs::write(pa.join("Proj/package.json"),"{}").unwrap();fs::write(pa.join("Proj/node_modules/lib/index.js"),"x").unwrap();
+ fs::create_dir_all(pa.join("Proj/android/build/out")).unwrap();fs::write(pa.join("Proj/android/build.gradle"),"").unwrap();fs::write(pa.join("Proj/android/build/out/gerado.json"),"{}").unwrap();
+ fs::create_dir_all(pa.join("Docs/build")).unwrap();fs::write(pa.join("Docs/build/plano.txt"),"meu").unwrap();
+ let velho:Value=a.servidor.api(Method::POST,&format!("/api/nos/{root}/pastas"),Some(token),Some(json!({"nome":"node_modules"}))).await.unwrap();
+ a.ciclo().await.unwrap();b.ciclo().await.unwrap();
+ let inv:Value=a.servidor.api(Method::GET,"/api/desktop/inventario",Some(token),None).await.unwrap();let nomes:Vec<&str>=inv["itens"].as_array().unwrap().iter().map(|n|n["nome"].as_str().unwrap()).collect();
+ assert!(nomes.contains(&"package.json")&&nomes.contains(&"build.gradle")&&nomes.contains(&"plano.txt"),"{nomes:?}");
+ assert!(!nomes.contains(&"index.js")&&!nomes.contains(&"gerado.json"),"pasta gerada subiu: {nomes:?}");
+ assert!(inv["itens"].as_array().unwrap().iter().any(|n|n["id"]==velho["id"]),"node_modules antigo da nuvem foi apagado");
+ assert!(!pb.join("node_modules").exists(),"node_modules da nuvem foi baixado");assert_eq!(fs::read_to_string(pb.join("Docs/build/plano.txt")).unwrap(),"meu");
+ assert!(pa.join("Proj/node_modules/lib/index.js").exists()&&pa.join("node_modules").exists()==false);
 }

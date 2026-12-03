@@ -71,6 +71,26 @@ pub fn nome_valido(nome: &str) -> bool {
     !["CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"].contains(&stem.as_str()) && nome.nfc().collect::<String>()==nome
 }
 fn interno(n: &str) -> bool { n.starts_with(".pugoticloud-") }
+
+/// Pastas geradas por ferramentas de programação: recriadas a cada instalação/compilação, não vão para a
+/// nuvem. As cópias que já estão lá ficam intocadas (nem baixadas, nem excluídas).
+const GERADAS: &[&str] = &["node_modules", ".gradle", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache"];
+/// Nomes comuns que só são gerados quando a pasta-mãe é um projeto daquele tipo (como nos modelos de .gitignore).
+const GERADAS_EM_PROJETO: &[(&str, &[&str])] = &[("build", &["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]), ("target", &["Cargo.toml", "pom.xml"])];
+
+/// Se `rel` está dentro de (ou é) uma pasta gerada. `existe` diz se um caminho relativo existe (local ou nuvem).
+pub fn gerada(rel: &str, existe: &dyn Fn(&str) -> bool) -> bool {
+    let partes: Vec<&str> = rel.split('/').collect();
+    // O último segmento só conta como pasta gerada se tiver filhos; um arquivo chamado "build" não é pasta.
+    for (i, n) in partes.iter().enumerate() {
+        if GERADAS.contains(n) { return true }
+        if let Some((_, marcas)) = GERADAS_EM_PROJETO.iter().find(|(g, _)| g == n) {
+            let pai = partes[..i].join("/");
+            if marcas.iter().any(|m| existe(&if pai.is_empty() { m.to_string() } else { format!("{pai}/{m}") })) { return true }
+        }
+    }
+    false
+}
 fn caminho_seguro(raiz: &Path, rel: &str) -> R<PathBuf> {
     let mut p=raiz.to_path_buf();
     for n in rel.split('/').filter(|n| !n.is_empty()) {
@@ -221,7 +241,7 @@ impl Motor {
         {let mut st=self.db.prepare("SELECT path,marca,conteudo FROM cache_local").map_err(err)?;
          for r in st.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(err)? {let (p,m,c)=r.map_err(err)?;cache.insert(p,(m,c));}}
         let mut itens=BTreeMap::new(); let mut ignorados=BTreeSet::new();let mut fila=vec![String::new()];
-        let mut novos:Vec<(String,String,String)>=vec![];let mut vistos:HashSet<String>=HashSet::new();let mut lidos=0u64;
+        let mut novos:Vec<(String,String,String)>=vec![];let mut vistos:HashSet<String>=HashSet::new();let mut lidos=0u64;let mut geradas=0u64;
         while let Some(rel)=fila.pop() {
             continuar(&self.pausa)?;
             let p=caminho_seguro(&self.raiz,&rel)?;
@@ -236,6 +256,7 @@ impl Motor {
                 }
                 if !nomes.insert(nome.to_lowercase()) {ignorados.insert(r.clone());self.avisar(format!("Ignorado (nome difere só por maiúsculas de outro item): {r}"));continue;}
                 let t=e.file_type().map_err(err)?;
+                if t.is_dir() && gerada(&r,&|x|self.raiz.join(x).exists()) {geradas+=1;continue}
                 if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None});fila.push(r);}
                 else if t.is_file() {
                     let m=e.metadata().ok().and_then(|m|marca(&m));
@@ -256,6 +277,7 @@ impl Motor {
         {let mut ins=tx.prepare("INSERT OR REPLACE INTO cache_local VALUES(?,?,?)").map_err(err)?;for (p,m,c) in &novos {ins.execute(params![p,m,c]).map_err(err)?;}
          let mut del=tx.prepare("DELETE FROM cache_local WHERE path=?").map_err(err)?;for p in cache.keys().filter(|p|!vistos.contains(*p)) {del.execute([p]).map_err(err)?;}}
         tx.commit().map_err(err)?;
+        if geradas>0 {self.avisar(format!("{geradas} pasta(s) geradas por ferramentas ignoradas (node_modules, build do Gradle, target…)"));}
         Ok((itens,ignorados))
     }
     async fn manifesto(&self,n:&No)->R<Conteudo> {
@@ -374,7 +396,8 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
         let prefixos:Vec<String>=if self.selecionadas.contains(&self.raiz_id){vec![String::new()]}else{self.selecionadas.iter().map(|id|remotos.iter().find(|(_,n)|&n.id==id).map(|(p,_)|p.clone()).ok_or_else(||"Pasta selecionada ausente na nuvem; confira a seleção".to_string())).collect::<R<_>>()?};
         let escolhido=|p:&str|prefixos.iter().any(|x|x.is_empty()||p==x||p.starts_with(&format!("{x}/")));
         let (locais,mut ignorados)=self.varrer()?;ignorados.extend(ignorados_remotos);let base=self.base()?;
-        let seguro=|p:&str|escolhido(p)&&!ignorados.iter().any(|x|p==x||p.starts_with(&format!("{x}/")));
+        let existe=|x:&str|locais.contains_key(x)||remotos.contains_key(x)||base.contains_key(x);
+        let seguro=|p:&str|escolhido(p)&&!ignorados.iter().any(|x|p==x||p.starts_with(&format!("{x}/")))&&!gerada(p,&existe);
         let paths:BTreeSet<String>=remotos.keys().chain(locais.keys()).chain(base.keys()).filter(|p|seguro(p)).cloned().collect();
         // Arquivos primeiro. Pastas vazias são reconciliadas depois, de baixo para cima.
         // Falha num arquivo vai para a Atividade e o ciclo segue; só erros gerais (rede, servidor, sessão,
@@ -410,6 +433,12 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
 }
 
 #[cfg(test)] mod tests { use super::*;
+    #[test] fn pastas_geradas_sao_reconhecidas(){
+        let tem=["Proj/build.gradle","App/android/settings.gradle","Rs/Cargo.toml"];let existe=|x:&str|tem.contains(&x);
+        assert!(gerada("Softwares/X/node_modules",&existe));assert!(gerada("a/node_modules/b/c.js",&existe));assert!(gerada("p/__pycache__/m.pyc",&existe));
+        assert!(gerada("Proj/build/out/x.json",&existe));assert!(gerada("App/android/build",&existe));assert!(gerada("Rs/target/debug/a",&existe));
+        assert!(!gerada("Documentos/build/plano.pdf",&existe),"build fora de projeto Gradle continua");assert!(!gerada("Documentos/target/x",&existe));
+        assert!(!gerada("Proj/build.gradle",&existe));assert!(!gerada("Proj/src/Main.kt",&existe));assert!(!gerada("notas/node_modules.txt",&existe));}
     #[test] fn espaco_nas_pontas_e_ignorado(){assert!(!nome_valido(" .Destination}}"));assert!(!nome_valido("a "));assert!(nome_valido("a b.txt"));}
     #[test] fn sha_igual_ao_do_servidor(){
         // servidor: sha256Hex(Buffer.from(blocos.map(b=>b.sha256).join('')))
