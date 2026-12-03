@@ -18,7 +18,6 @@ use tauri::{
     tray::TrayIconBuilder,
     AppHandle, Manager, State, WindowEvent,
 };
-use tauri_plugin_opener::OpenerExt;
 
 #[derive(Clone)]
 struct Conexao {
@@ -434,7 +433,7 @@ fn abrir_local(caminho: Option<String>, app: AppHandle, estado: State<'_, Estado
     use tauri_plugin_opener::OpenerExt;
     let raiz = pasta_local(&estado)?;
     let Some(rel) = caminho.filter(|c| !c.is_empty()) else {
-        return app.opener().open_path(raiz.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
+        return abrir_externo(&app, &raiz.to_string_lossy());
     };
     // Nome que o PC não aceita (item ignorado): abre a pasta mais próxima que é válida.
     let (mut rel, mut encurtado) = (rel, false);
@@ -449,16 +448,47 @@ fn abrir_local(caminho: Option<String>, app: AppHandle, estado: State<'_, Estado
     }
     while !alvo.exists() && alvo.pop() && alvo.starts_with(&raiz) {}
     let alvo = if alvo.starts_with(&raiz) { alvo } else { raiz };
-    app.opener().open_path(alvo.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    abrir_externo(&app, &alvo.to_string_lossy())
+}
+
+/// Abre um link ou pasta no programa padrão do sistema. Dentro de um AppImage, as variáveis que ele define
+/// (GTK, GIO, bibliotecas, XDG_DATA_DIRS apontando para dentro do pacote) vazam para o navegador e fazem ele
+/// falhar sem aviso; por isso o xdg-open roda com o ambiente do sistema.
+fn abrir_externo(app: &AppHandle, alvo: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        let appdir = appdir.to_string_lossy().into_owned();
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(alvo).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        for v in ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "LD_LIBRARY_PATH", "LD_PRELOAD", "GTK_DATA_PREFIX", "GTK_THEME", "GTK_EXE_PREFIX", "GTK_PATH",
+                  "GTK_IM_MODULE_FILE", "GDK_PIXBUF_MODULE_FILE", "GSETTINGS_SCHEMA_DIR", "GI_TYPELIB_PATH", "GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
+                  "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_SCANNER", "PYTHONHOME", "PYTHONPATH", "PERLLIB", "QT_PLUGIN_PATH"] {
+            c.env_remove(v);
+        }
+        for v in ["XDG_DATA_DIRS", "PATH"] {
+            if let Ok(atual) = std::env::var(v) {
+                let limpo: Vec<&str> = atual.split(':').filter(|p| !p.is_empty() && !p.starts_with(&appdir)).collect();
+                if limpo.is_empty() { c.env_remove(v); } else { c.env(v, limpo.join(":")); }
+            }
+        }
+        let mut filho = c.spawn().map_err(|_| "Não foi possível abrir o navegador. Copie o link mostrado na tela".to_string())?;
+        std::thread::spawn(move || { let _ = filho.wait(); });
+        return Ok(());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    if alvo.starts_with("http://") || alvo.starts_with("https://") {
+        app.opener().open_url(alvo, None::<&str>).map_err(|_| "Não foi possível abrir o navegador. Copie o link mostrado na tela".into())
+    } else {
+        app.opener().open_path(alvo, None::<&str>).map_err(|e| e.to_string())
+    }
 }
 
 /// Abre o Pugoticloud no navegador.
 #[tauri::command]
 fn abrir_web(app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
     let url = estado.conexao.lock().map_err(|_| "Estado indisponível")?.as_ref().map(|c| c.config.servidor.clone()).ok_or("Conta não conectada")?;
     if !url.starts_with("https://") && !url.starts_with("http://") { return Err("Endereço inválido".into()); }
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    abrir_externo(&app, &url)
 }
 
 /// Caminho estável para abrir o app no Linux: o arquivo .AppImage real (o executável fica numa montagem
@@ -642,7 +672,8 @@ async fn iniciar_login(
         )
         .await?;
     uuid::Uuid::parse_str(&a.id).map_err(|_| "Autorização inválida")?;
-    let resposta = json!({ "id": a.id, "codigo": a.codigo, "expiraEm": a.expira_em, "intervalo": a.intervalo.clamp(3, 30) });
+    let link = servidor.url.join(&format!("/desktop/autorizar/{}", a.id)).map_err(|_| "Endereço inválido")?.to_string();
+    let resposta = json!({ "id": a.id, "codigo": a.codigo, "expiraEm": a.expira_em, "intervalo": a.intervalo.clamp(3, 30), "link": link });
     *estado.pendente.lock().map_err(|_| "Estado indisponível")? = Some(Pendente {
         servidor,
         autorizacao: a,
@@ -663,9 +694,7 @@ fn abrir_login(app: tauri::AppHandle, estado: State<'_, Estado>) -> Result<(), S
         .url
         .join(&format!("/desktop/autorizar/{}", p.autorizacao.id))
         .map_err(|_| "Endereço inválido")?;
-    app.opener()
-        .open_url(url.to_string(), None::<&str>)
-        .map_err(|_| "Não foi possível abrir o navegador".into())
+    abrir_externo(&app, url.as_str())
 }
 
 #[tauri::command]

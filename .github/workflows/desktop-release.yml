@@ -4,11 +4,12 @@ name: Desktop (versão)
 # Dispara com uma tag desktop-vX.Y.Z ou manualmente (Actions → Desktop (versão) → Run workflow).
 on:
   push:
-    tags: ['desktop-v*']
+    tags: ['desktop-*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag do Release (ex.: desktop-v0.5.0)'
+        description: 'Tag do Release (ex.: desktop-beta)'
+        default: desktop-beta
         required: true
 
 permissions:
@@ -66,15 +67,23 @@ jobs:
         working-directory: fonte/desktop
         run: npx tauri build --bundles ${{ matrix.bundles }}
 
+      # Fase beta: nomes sem número de versão (o mesmo link sempre baixa a mais recente).
+      - name: Nomes da versão beta
+        shell: bash
+        working-directory: fonte/desktop/src-tauri/target/release/bundle
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/saida"
+          for f in appimage/*.AppImage; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_amd64.AppImage"; fi; done
+          for f in deb/*.deb; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_amd64.deb"; fi; done
+          for f in nsis/*.exe; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_x64-setup.exe"; fi; done
+          ls -la "$GITHUB_WORKSPACE/saida"
+
       - uses: actions/upload-artifact@v4
         with:
           name: pugoticloud-desktop-${{ runner.os }}
           if-no-files-found: error
           retention-days: 14
-          path: |
-            fonte/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
-            fonte/desktop/src-tauri/target/release/bundle/deb/*.deb
-            fonte/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          path: saida/*
 
   # Instala o .exe numa máquina Windows limpa, abre o app e confere se ele continua de pé; guarda um screenshot.
   testar-windows:
@@ -152,7 +161,7 @@ jobs:
           # Os artefatos chegam em subpastas (appimage/, deb/, nsis/): anexa só os arquivos.
           mapfile -t arquivos < <(find pacotes -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \))
           # Fase beta: Release marcado como pré-lançamento; se já existir, só troca os arquivos e as notas.
-          titulo="Pugoticloud Desktop ${TAG#desktop-v} (Beta)"
+          titulo="Pugoticloud Desktop (Beta)"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "${arquivos[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --title "$titulo" --notes-file notas.md

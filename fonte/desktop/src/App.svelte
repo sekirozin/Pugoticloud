@@ -108,6 +108,13 @@
     await executar(async () => { await invoke('cancelar_login'); tela = 'conectar'; config = null; servidor = ''; });
   }
 
+  let copiado = $state(false);
+  async function copiarLink() {
+    if (!login?.link) return;
+    try { await navigator.clipboard.writeText(login.link); copiado = true; setTimeout(() => (copiado = false), 2000); }
+    catch { aviso = 'Selecione o link e copie com Ctrl+C.'; }
+  }
+
   // ---------- estado da sincronização ----------
   async function atualizarSync() {
     agora = Date.now();
@@ -249,6 +256,13 @@
         </details>
         {#if login}
           <div class="codigo"><small>Confirme este código no navegador</small><strong>{login.codigo}</strong><span>Aguardando autorização…</span></div>
+          {#if login.link}
+            <div class="link-login">
+              <small>Se o navegador não abrir, copie este link e abra nele:</small>
+              <div><input readonly value={login.link} onfocus={(e) => (e.currentTarget as HTMLInputElement).select()} aria-label="Link de autorização" />
+                <button type="button" class="botao pequeno" onclick={copiarLink}>{copiado ? 'Copiado' : 'Copiar'}</button></div>
+            </div>
+          {/if}
           <button type="button" class="botao" onclick={() => executar(async () => { await invoke('abrir_login'); })} disabled={ocupado}>Abrir o navegador de novo</button>
         {:else}
           <button class="botao primario" disabled={ocupado || !nativo || !nome.trim()}>{ocupado ? 'Conectando…' : 'Entrar com a conta Pugotilab'}</button>
@@ -383,7 +397,7 @@
           <input type="checkbox" role="switch" checked={!!autostart} disabled={autostart === null || ocupado} onchange={alternarAutostart} />
         </label>
       </div>
-      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão 0.5.0 (beta)</p>
+      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão beta</p>
     </section>
   {/if}
 </div>

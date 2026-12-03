@@ -185,3 +185,7 @@ fieldset { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 
 .detalhe.longo { font-size: 12px; line-height: 1.4; }
 .abrindo { flex: 1; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; color: var(--texto-3); }
 .abrindo .logo { width: 64px; height: 64px; animation: pulsar 1.6s ease-in-out infinite; }
+.link-login { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.link-login small { color: var(--texto-3); font-size: 12px; }
+.link-login div { display: flex; gap: 6px; }
+.link-login input { flex: 1; min-width: 0; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--borda); background: var(--fundo-2); font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--texto-2); }

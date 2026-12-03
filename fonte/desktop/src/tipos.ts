@@ -4,7 +4,7 @@ export type Config = {
   perfil: { nome: string; login: string; raizId: string; avatar?: string | null; administrador?: boolean };
   selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] };
 };
-export type Login = { id: string; codigo: string; expiraEm: number; intervalo: number };
+export type Login = { id: string; codigo: string; expiraEm: number; intervalo: number; link?: string };
 /** Item da Atividade (sync.rs: Evento). */
 export type Evento = { tipo: string; caminho: string; texto: string; quando: number };
 export type Sync = {
