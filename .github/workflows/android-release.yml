@@ -1,0 +1,104 @@
+name: Android (versão)
+
+# Compila o app Android (Capacitor abrindo https://cloud.pugotilab.com), assina com a chave do projeto
+# e publica um Release com o APK. Dispara com uma tag android-vX.Y.Z ou manualmente.
+on:
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag do Release (ex.: android-v0.1.0)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fonte/android
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: fonte/android/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Versão a partir da tag
+        run: |
+          v="${TAG#android-v}"
+          IFS=. read -r a b c <<< "$v"
+          echo "VERSAO_NOME=$v" >> "$GITHUB_ENV"
+          echo "VERSAO_CODIGO=$(( a * 10000 + b * 100 + c ))" >> "$GITHUB_ENV"
+          echo "Versão $v"
+
+      - name: Chave de assinatura
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_B64" ]; then echo "::error::Segredo ANDROID_KEYSTORE_B64 ausente"; exit 1; fi
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pugoticloud.p12"
+          echo "ANDROID_KEYSTORE=$RUNNER_TEMP/pugoticloud.p12" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npx cap sync android
+
+      - name: Compilar e assinar o APK
+        env:
+          ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+        working-directory: fonte/android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs "$apk"
+          mkdir -p ../saida && cp "$apk" "../saida/Pugoticloud_${VERSAO_NOME}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pugoticloud-android
+          path: fonte/android/saida/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  publicar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pugoticloud-android
+          path: pacotes
+      - name: Criar o Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cat > notas.md <<'FIM'
+          ## Pugoticloud para Android
+
+          Baixe o arquivo `.apk` no celular e abra. Na primeira vez o Android pede para permitir
+          "instalar apps desta fonte" (navegador ou gerenciador de arquivos) — permita e volte.
+
+          O app abre o Pugoticloud (cloud.pugotilab.com): navegar, enviar arquivos e fotos (inclusive pela câmera),
+          ver, editar, compartilhar e baixar (os downloads vão para a pasta Downloads).
+          Requer Android 6 ou mais novo.
+          FIM
+          gh release create "$TAG" pacotes/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Pugoticloud Android ${TAG#android-v}" --notes-file notas.md

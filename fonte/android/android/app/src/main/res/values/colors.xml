@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cores do Pugoticloud (mesmas do app desktop). -->
+    <color name="colorPrimary">#5B21B6</color>
+    <color name="colorPrimaryDark">#15131C</color>
+    <color name="colorAccent">#A78BFA</color>
+    <color name="fundoPugoticloud">#15131C</color>
+</resources>
