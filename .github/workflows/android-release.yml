@@ -1,15 +1,16 @@
 name: Android (versão)
 
-# Compila o app Android (Capacitor abrindo https://cloud.pugotilab.com), assina com a chave do projeto
-# e publica um Release com o APK. Dispara com uma tag android-vX.Y.Z ou manualmente.
+# App Android nativo (Kotlin + Compose): testa o motor de sincronização contra o servidor real, compila, assina
+# com a chave do projeto e publica o APK no Release. Dispara com uma tag android-* ou manualmente.
 on:
   push:
-    tags: ['android-v*']
+    tags: ['android-*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag do Release (ex.: android-v0.1.0)'
+        description: 'Tag do Release'
         required: true
+        default: android-beta
 
 permissions:
   contents: read
@@ -17,19 +18,20 @@ permissions:
 jobs:
   compilar:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: fonte/android
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+
+      # Sempre crescente (o Android só atualiza por cima com código maior); o nome mostrado é só "beta".
+      - name: Versão
+        run: |
+          echo "VERSAO_CODIGO=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSAO_NOME=beta" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: fonte/android/package-lock.json
+          cache-dependency-path: fonte/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
@@ -37,13 +39,9 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Versão a partir da tag
-        run: |
-          v="${TAG#android-v}"
-          IFS=. read -r a b c <<< "$v"
-          echo "VERSAO_NOME=$v" >> "$GITHUB_ENV"
-          echo "VERSAO_CODIGO=$(( a * 10000 + b * 100 + c ))" >> "$GITHUB_ENV"
-          echo "Versão $v"
+      - name: Dependências do servidor de teste
+        working-directory: fonte
+        run: npm ci
 
       - name: Chave de assinatura
         env:
@@ -53,25 +51,31 @@ jobs:
           echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pugoticloud.p12"
           echo "ANDROID_KEYSTORE=$RUNNER_TEMP/pugoticloud.p12" >> "$GITHUB_ENV"
 
-      - run: npm ci
-      - run: npx cap sync android
-
-      - name: Compilar e assinar o APK
+      - name: Testes do motor (servidor real) e APK assinado
+        working-directory: fonte/android
         env:
           ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
-        working-directory: fonte/android/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon :motor:test :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           test -f "$apk"
-          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs "$apk"
-          mkdir -p ../saida && cp "$apk" "../saida/Pugoticloud_${VERSAO_NOME}.apk"
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$bt/apksigner" verify --print-certs "$apk" | grep -E "certificate (DN|SHA-256)"
+          mkdir -p "$GITHUB_WORKSPACE/saida" && cp "$apk" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta.apk"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relatorio-testes-motor
+          path: fonte/android/motor/build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:
           name: pugoticloud-android
-          path: fonte/android/saida/*.apk
+          path: saida/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -85,7 +89,7 @@ jobs:
         with:
           name: pugoticloud-android
           path: pacotes
-      - name: Criar o Release
+      - name: Publicar no Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -93,14 +97,19 @@ jobs:
           cat > notas.md <<'FIM'
           ## Pugoticloud para Android (Beta)
 
-          Baixe o arquivo `.apk` no celular e abra. Na primeira vez o Android pede para permitir
-          "instalar apps desta fonte" (navegador ou gerenciador de arquivos) — permita e volte.
+          App nativo. Compilado de ${{ github.sha }}.
 
-          O app abre o Pugoticloud (cloud.pugotilab.com): navegar, enviar arquivos e fotos (inclusive pela câmera),
-          ver, editar, compartilhar e baixar (os downloads vão para a pasta Downloads).
-          Requer Android 6 ou mais novo.
+          **Instalar:** baixe `Pugoticloud_Beta.apk` no celular e abra. Na primeira vez o Android pede para permitir
+          "instalar apps desta fonte" — permita e volte. Versões novas instalam por cima.
+
+          - **Arquivos:** navegar no Pugoticloud, abrir, baixar para Downloads, compartilhar, excluir, criar pasta e enviar.
+          - **Compartilhar → Enviar ao Pugoticloud** em qualquer app (galeria, WhatsApp, Arquivos), escolhendo a pasta.
+          - **Sincronização:** nada, pastas escolhidas ou tudo, na pasta "Pugoticloud" do armazenamento interno
+            (duas vias, com conflitos e lixeira). Em segundo plano só no Wi‑Fi; "Sincronizar agora" em qualquer rede.
+
+          Requer Android 8 ou mais novo.
           FIM
-          titulo="Pugoticloud Android ${TAG#android-v} (Beta)"
+          titulo="Pugoticloud Android (Beta)"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" pacotes/*.apk --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --title "$titulo" --notes-file notas.md
