@@ -137,7 +137,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          ls -la pacotes
+          find pacotes -type f
           cat > notas.md <<'FIM'
           ## Pugoticloud para desktop
 
@@ -147,5 +147,7 @@ jobs:
 
           **Linux:** `.AppImage` (qualquer distribuição: dê permissão de execução e abra) ou `.deb` (Debian/Ubuntu).
           FIM
-          gh release create "$TAG" pacotes/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          # Os artefatos chegam em subpastas (appimage/, deb/, nsis/): anexa só os arquivos.
+          mapfile -t arquivos < <(find pacotes -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \))
+          gh release create "$TAG" "${arquivos[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Pugoticloud Desktop ${TAG#desktop-v}" --notes-file notas.md
