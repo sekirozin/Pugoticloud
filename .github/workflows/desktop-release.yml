@@ -1,0 +1,105 @@
+name: Desktop (versão)
+
+# Compila e testa o app desktop em Linux e Windows e publica um Release com os instaladores.
+# Dispara com uma tag desktop-vX.Y.Z ou manualmente (Actions → Desktop (versão) → Run workflow).
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag do Release (ex.: desktop-v0.5.0)'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            bundles: appimage,deb
+          - os: windows-latest
+            bundles: nsis
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: fonte
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: fonte/package-lock.json
+
+      - name: Rust
+        run: rustup update stable --no-self-update && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fonte/desktop/src-tauri
+
+      - name: Dependências do Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev libdbus-1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - run: npm ci
+
+      - name: Verificar a interface
+        run: npm run desktop:check
+
+      - name: Testes do motor de sincronização (inclui servidor real)
+        run: cargo test --locked --no-default-features --manifest-path desktop/src-tauri/Cargo.toml
+
+      - name: Compilar instaladores
+        working-directory: fonte/desktop
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pugoticloud-desktop-${{ runner.os }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            fonte/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            fonte/desktop/src-tauri/target/release/bundle/deb/*.deb
+            fonte/desktop/src-tauri/target/release/bundle/nsis/*.exe
+
+  publicar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacotes
+          merge-multiple: true
+      - name: Criar o Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          ls -la pacotes
+          cat > notas.md <<'FIM'
+          ## Pugoticloud para desktop
+
+          **Windows 10/11:** baixe o arquivo `.exe` e execute. Instala só para o seu usuário (não pede administrador).
+          O instalador não é assinado: se o Windows mostrar "O Windows protegeu o computador", clique em
+          **Mais informações → Executar assim mesmo**.
+
+          **Linux:** `.AppImage` (qualquer distribuição: dê permissão de execução e abra) ou `.deb` (Debian/Ubuntu).
+          FIM
+          gh release create "$TAG" pacotes/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Pugoticloud Desktop ${TAG#desktop-v}" --notes-file notas.md

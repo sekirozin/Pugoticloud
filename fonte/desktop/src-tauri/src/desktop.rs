@@ -461,28 +461,57 @@ fn abrir_web(app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// Início automático com o sistema (Linux: ~/.config/autostart).
+/// Início automático com o sistema. Linux: ~/.config/autostart; Windows: HKCU\\...\\Run (sem administrador).
+#[cfg(target_os = "linux")]
 fn arquivo_autostart() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config/autostart/pugoticloud.desktop"))
+}
+#[cfg(windows)]
+const CHAVE_RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+#[tauri::command]
+fn inicio_automatico() -> Option<bool> {
     #[cfg(target_os = "linux")]
-    { std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config/autostart/pugoticloud.desktop")) }
-    #[cfg(not(target_os = "linux"))]
+    { arquivo_autostart().map(|p| p.exists()) }
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        Some(RegKey::predef(HKEY_CURRENT_USER).open_subkey(CHAVE_RUN).and_then(|k| k.get_value::<String, _>("Pugoticloud")).is_ok())
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     { None }
 }
-#[tauri::command]
-fn inicio_automatico() -> Option<bool> { arquivo_autostart().map(|p| p.exists()) }
+
 #[tauri::command]
 fn definir_inicio_automatico(ativo: bool) -> Result<bool, String> {
-    let p = arquivo_autostart().ok_or("Ainda não disponível neste sistema")?;
-    if ativo {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        // Prefere o lançador instalado (~/.local/bin/pugoticloud) ao binário direto.
-        let lancador = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/pugoticloud")).filter(|l| l.exists()).unwrap_or(exe);
-        if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-        std::fs::write(&p, format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza a pasta do Pugoticloud\nExec=\"{}\" --minimizado\nIcon=pugoticloud\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", lancador.display())).map_err(|e| e.to_string())?;
-    } else if p.exists() {
-        std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    {
+        let p = arquivo_autostart().ok_or("Pasta pessoal não encontrada")?;
+        if ativo {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            // Prefere o lançador instalado (~/.local/bin/pugoticloud) ao binário direto.
+            let lancador = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/pugoticloud")).filter(|l| l.exists()).unwrap_or(exe);
+            if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            std::fs::write(&p, format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza a pasta do Pugoticloud\nExec=\"{}\" --minimizado\nIcon=pugoticloud-nuvem\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", lancador.display())).map_err(|e| e.to_string())?;
+        } else if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+        }
+        Ok(p.exists())
     }
-    Ok(p.exists())
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        let (k, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(CHAVE_RUN).map_err(|e| e.to_string())?;
+        if ativo {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            k.set_value("Pugoticloud", &format!("\"{}\" --minimizado", exe.display())).map_err(|e| e.to_string())?;
+        } else {
+            let _ = k.delete_value("Pugoticloud");
+        }
+        Ok(inicio_automatico().unwrap_or(false))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    { let _ = ativo; Err("Ainda não disponível neste sistema".into()) }
 }
 
 #[tauri::command]
