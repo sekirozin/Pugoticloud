@@ -383,7 +383,7 @@
           <input type="checkbox" role="switch" checked={!!autostart} disabled={autostart === null || ocupado} onchange={alternarAutostart} />
         </label>
       </div>
-      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão 0.5</p>
+      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão 0.5.1</p>
     </section>
   {/if}
 </div>

@@ -461,6 +461,44 @@ fn abrir_web(app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Caminho estável para abrir o app no Linux: o arquivo .AppImage real (o executável fica numa montagem
+/// temporária que muda a cada abertura) ou o lançador instalado em ~/.local/bin.
+#[cfg(target_os = "linux")]
+fn lancador_linux() -> Option<std::path::PathBuf> {
+    if let Some(a) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).filter(|p| p.is_file()) {
+        return Some(a);
+    }
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/pugoticloud")).filter(|l| l.exists())
+}
+
+/// Aberto como AppImage, o app se instala no sistema (como os AppImages integrados): ícone no tema, atalho no
+/// menu com o nome que o KDE/GNOME associam à janela (app_id pugoticloud-desktop) e o link pugoticloud://.
+/// Refeito só quando o arquivo muda de lugar ou o atalho some.
+#[cfg(target_os = "linux")]
+fn integrar_appimage() {
+    let (Some(appimage), Some(home)) = (std::env::var_os("APPIMAGE").map(std::path::PathBuf::from), std::env::var_os("HOME").map(std::path::PathBuf::from)) else { return };
+    if !appimage.is_file() { return }
+    let dados = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let icones = dados.join("icons/hicolor");
+    let atalho = dados.join("applications/pugoticloud-desktop.desktop");
+    let exec = appimage.display().to_string().replace('"', "\\\"");
+    let conteudo = format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza uma pasta com o Pugoticloud\nExec=\"{exec}\" %u\nIcon=pugoticloud-nuvem\nTerminal=false\nCategories=Network;FileTransfer;\nMimeType=x-scheme-handler/pugoticloud;\nStartupWMClass=pugoticloud-desktop\nX-Pugoticloud-AppImage=true\n");
+    if std::fs::read_to_string(&atalho).ok().as_deref() == Some(conteudo.as_str()) && icones.join("scalable/apps/pugoticloud-nuvem.svg").exists() { return }
+    let gravar = |p: std::path::PathBuf, b: &[u8]| { if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(p, b); };
+    gravar(icones.join("scalable/apps/pugoticloud-nuvem.svg"), include_bytes!("../icons/icon.svg"));
+    gravar(icones.join("32x32/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/32x32.png"));
+    gravar(icones.join("128x128/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/128x128.png"));
+    gravar(icones.join("256x256/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/128x128@2x.png"));
+    gravar(icones.join("512x512/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/icon.png"));
+    gravar(atalho.clone(), conteudo.as_bytes());
+    // Ferramentas do sistema, se existirem; falha não impede o app de abrir.
+    let rodar = |cmd: &str, args: &[&str]| { let _ = std::process::Command::new(cmd).args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status(); };
+    rodar("update-desktop-database", &[&dados.join("applications").to_string_lossy()]);
+    rodar("xdg-mime", &["default", "pugoticloud-desktop.desktop", "x-scheme-handler/pugoticloud"]);
+    rodar("gtk-update-icon-cache", &["-f", "-t", &icones.to_string_lossy()]);
+    rodar("kbuildsycoca6", &[]);
+}
+
 /// Início automático com o sistema. Linux: ~/.config/autostart; Windows: HKCU\\...\\Run (sem administrador).
 #[cfg(target_os = "linux")]
 fn arquivo_autostart() -> Option<std::path::PathBuf> {
@@ -490,7 +528,7 @@ fn definir_inicio_automatico(ativo: bool) -> Result<bool, String> {
         if ativo {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             // Prefere o lançador instalado (~/.local/bin/pugoticloud) ao binário direto.
-            let lancador = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/pugoticloud")).filter(|l| l.exists()).unwrap_or(exe);
+            let lancador = lancador_linux().unwrap_or(exe);
             if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
             std::fs::write(&p, format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza a pasta do Pugoticloud\nExec=\"{}\" --minimizado\nIcon=pugoticloud-nuvem\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", lancador.display())).map_err(|e| e.to_string())?;
         } else if p.exists() {
@@ -803,6 +841,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            std::thread::spawn(integrar_appimage);
             #[cfg(target_os = "linux")]
             let tem_bandeja = bandeja_sni::iniciar(app.handle()) || bandeja_tauri(app).is_ok();
             #[cfg(not(target_os = "linux"))]
