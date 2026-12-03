@@ -44,10 +44,13 @@ struct Pendente { envio: String, assinatura: String, concluir: bool }
 struct Local { pasta: bool, conteudo: Option<Conteudo> }
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all="camelCase")]
-pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<String>, pub erro: Option<String>,
+pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<Evento>, pub erro: Option<String>,
     /// Progresso do ciclo: itens conferidos e total (arquivos e pastas).
     pub feitos: u64, pub itens: u64 }
 pub type Painel = Arc<Mutex<Status>>;
+/// Item da Atividade. tipo: enviado, baixado, excluido, conflito, preservado, falha, ignorado, aviso.
+#[derive(Clone, Default, Serialize, Debug)]
+pub struct Evento { pub tipo: &'static str, pub caminho: String, pub texto: String, pub quando: u64 }
 /// Arquivo de log da Atividade (definido pelo app; vazio nos testes). Gira em 5 MiB, guardando um .1.
 pub static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 pub fn registrar_log(texto: &str) {
@@ -55,7 +58,10 @@ pub fn registrar_log(texto: &str) {
     if fs::metadata(p).is_ok_and(|m|m.len()>5*1024*1024) {let _=fs::rename(p,p.with_extension("log.1"));}
     if let Ok(mut f)=File::options().create(true).append(true).open(p) {let _=writeln!(f,"{} {texto}",agora());}
 }
-fn evento(p: &Painel, texto: String) { registrar_log(&texto); if let Ok(mut s)=p.lock() { s.atividade.insert(0,texto); s.atividade.truncate(100); } }
+fn evento(p: &Painel, tipo: &'static str, caminho: &str, texto: String) {
+    registrar_log(&if caminho.is_empty() {texto.clone()} else {format!("{texto}: {caminho}")});
+    if let Ok(mut s)=p.lock() { s.atividade.insert(0,Evento{tipo,caminho:caminho.into(),texto,quando:agora()}); s.atividade.truncate(200); }
+}
 fn progresso(p: &Painel, fase: &str, item: &str, bytes: u64, total: u64) { if let Ok(mut s)=p.lock() { s.fase=fase.into();s.item=item.into();s.bytes=bytes;s.total=total; } }
 fn continuar(pausa: &AtomicBool) -> R<()> { if pausa.load(Ordering::Relaxed) { Err("Sincronização pausada".into()) } else { Ok(()) } }
 
@@ -91,7 +97,7 @@ pub fn gerada(rel: &str, existe: &dyn Fn(&str) -> bool) -> bool {
     }
     false
 }
-fn caminho_seguro(raiz: &Path, rel: &str) -> R<PathBuf> {
+pub fn caminho_seguro(raiz: &Path, rel: &str) -> R<PathBuf> {
     let mut p=raiz.to_path_buf();
     for n in rel.split('/').filter(|n| !n.is_empty()) {
         if !nome_valido(n) || interno(n) { return Err(format!("Nome incompatível: {n}")); }
@@ -154,7 +160,7 @@ impl Motor {
     fn gravar(&self,path:&str,n:&No,assinatura:String)->R<()> {self.db.execute("INSERT OR REPLACE INTO base VALUES(?,?)",params![path,serde_json::to_string(&Base{remoto:n.clone(),assinatura}).map_err(err)?]).map_err(err)?;self.db.execute("DELETE FROM pendente WHERE path=?",[path]).map_err(err)?;Ok(())}
     fn esquecer(&self,path:&str)->R<()> {self.db.execute("DELETE FROM base WHERE path=?",[path]).map_err(err)?;Ok(())}
     /// Avisa na Atividade só uma vez por execução (o ciclo roda a cada minuto).
-    fn avisar(&self,texto:String){if self.avisados.lock().map(|mut a|a.insert(texto.clone())).unwrap_or(false){evento(&self.painel,texto)}}
+    fn avisar(&self,tipo:&'static str,caminho:&str,texto:String){if self.avisados.lock().map(|mut a|a.insert(format!("{texto}\0{caminho}"))).unwrap_or(false){evento(&self.painel,tipo,caminho,texto)}}
     fn meta(&self,chave:&str)->R<Option<String>>{self.db.query_row("SELECT valor FROM meta WHERE chave=?",[chave],|r|r.get(0)).optional().map_err(err)}
     async fn inventario_completo(&self)->R<(BTreeMap<String,No>,u64)> {
         let mut nos=BTreeMap::<String,No>::new();let mut apos=String::new();let mut seq=None;let mut paginas=BTreeSet::new();
@@ -218,17 +224,17 @@ impl Motor {
         let mut out=BTreeMap::new();let mut ignorados=BTreeSet::new();let mut chaves:HashMap<String,String>=HashMap::new();
         'nos: for n in nos.values() {if n.id==self.raiz_id{continue}let mut partes=vec![];let mut atual=n;let mut vistos=HashSet::new();
             while atual.id!=self.raiz_id {
-                if !vistos.insert(atual.id.as_str()) {self.avisar(format!("Ciclo de pastas na nuvem ignorado: {}",n.nome));continue 'nos}
+                if !vistos.insert(atual.id.as_str()) {self.avisar("ignorado",&n.nome,"Ciclo de pastas na nuvem ignorado".into());continue 'nos}
                 partes.push(atual.nome.as_str());
                 match atual.pai_id.as_ref().and_then(|p|nos.get(p)) {Some(p)=>atual=p,None=>continue 'nos}
             }
             partes.reverse();
             if let Some(i)=partes.iter().position(|x|!nome_valido(x)||interno(x)) {
-                let p=partes[..=i].join("/");if i+1==partes.len(){self.avisar(format!("Ignorado na nuvem (nome incompatível com o PC): {p}"));}ignorados.insert(p);continue;
+                let p=partes[..=i].join("/");if i+1==partes.len(){self.avisar("ignorado",&p,"Nome não permitido neste computador; fica só na nuvem".into());}ignorados.insert(p);continue;
             }
             let path=partes.join("/");
             if let Some(outro)=chaves.insert(path.to_lowercase(),path.clone()) {
-                self.avisar(format!("Ignorados na nuvem (nomes diferem só por maiúsculas): {outro} e {path}"));ignorados.insert(outro.clone());ignorados.insert(path.clone());out.remove(&outro);continue;
+                self.avisar("ignorado",&path,format!("Nome igual a {outro} exceto por maiúsculas; os dois ficam só na nuvem"));ignorados.insert(outro.clone());ignorados.insert(path.clone());out.remove(&outro);continue;
             }
             if !ignorados.contains(&path) {out.insert(path,n.clone());}
         }
@@ -248,13 +254,13 @@ impl Motor {
             let mut nomes=BTreeSet::new();
             for e in fs::read_dir(&p).map_err(|e|format!("Não foi possível ler {}: {e}",p.display()))? {
                 let e=e.map_err(err)?;
-                let Ok(nome)=e.file_name().into_string() else {self.avisar(format!("Ignorado (nome não Unicode) em {}",if rel.is_empty(){"raiz"}else{&rel}));continue};
+                let Ok(nome)=e.file_name().into_string() else {self.avisar("ignorado",if rel.is_empty(){"(pasta principal)"}else{&rel},"Contém um nome com caracteres inválidos; não sincronizado".into());continue};
                 if interno(&nome) {continue}
                 let r=if rel.is_empty(){nome.clone()}else{format!("{rel}/{nome}")};
                 if !nome_valido(&nome) || caminho_seguro(&self.raiz,&r).is_err() {
-                    ignorados.insert(r.clone());self.avisar(format!("Ignorado (nome ou link incompatível): {r}"));continue;
+                    ignorados.insert(r.clone());self.avisar("ignorado",&r,"Nome ou link não suportado; não sincronizado".into());continue;
                 }
-                if !nomes.insert(nome.to_lowercase()) {ignorados.insert(r.clone());self.avisar(format!("Ignorado (nome difere só por maiúsculas de outro item): {r}"));continue;}
+                if !nomes.insert(nome.to_lowercase()) {ignorados.insert(r.clone());self.avisar("ignorado",&r,"Outro item tem o mesmo nome com maiúsculas diferentes; não sincronizado".into());continue;}
                 let t=e.file_type().map_err(err)?;
                 if t.is_dir() && gerada(&r,&|x|self.raiz.join(x).exists()) {geradas+=1;continue}
                 if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None});fila.push(r);}
@@ -265,19 +271,19 @@ impl Motor {
                         progresso(&self.painel,"verificando",&r,lidos,0);
                         match ler_conteudo(&e.path(),&self.pausa) {
                             Ok(c)=>{lidos+=1;if let Some(m)=m {novos.push((r.clone(),m,serde_json::to_string(&c).map_err(err)?));}c}
-                            Err(x)=>{if erro_geral(&x){return Err(x)}ignorados.insert(r.clone());evento(&self.painel,format!("Pulado neste ciclo: {r}: {x}"));continue}
+                            Err(x)=>{if erro_geral(&x){return Err(x)}ignorados.insert(r.clone());evento(&self.painel,"falha",&r,format!("Não foi possível ler; tenta de novo no próximo ciclo ({x})"));continue}
                         }
                     }};
                     vistos.insert(r.clone());itens.insert(r,Local{pasta:false,conteudo:Some(c)});
                 }
-                else {ignorados.insert(r.clone());self.avisar(format!("Item especial ignorado: {r}"));}
+                else {ignorados.insert(r.clone());self.avisar("ignorado",&r,"Item especial do sistema; não sincronizado".into());}
             }
         }
         let tx=self.db.unchecked_transaction().map_err(err)?;
         {let mut ins=tx.prepare("INSERT OR REPLACE INTO cache_local VALUES(?,?,?)").map_err(err)?;for (p,m,c) in &novos {ins.execute(params![p,m,c]).map_err(err)?;}
          let mut del=tx.prepare("DELETE FROM cache_local WHERE path=?").map_err(err)?;for p in cache.keys().filter(|p|!vistos.contains(*p)) {del.execute([p]).map_err(err)?;}}
         tx.commit().map_err(err)?;
-        if geradas>0 {self.avisar(format!("{geradas} pasta(s) geradas por ferramentas ignoradas (node_modules, build do Gradle, target…)"));}
+        if geradas>0 {self.avisar("aviso","",format!("{geradas} pasta(s) geradas por ferramentas de programação não são sincronizadas (node_modules, build do Gradle, target…)"));}
         Ok((itens,ignorados))
     }
     async fn manifesto(&self,n:&No)->R<Conteudo> {
@@ -319,7 +325,7 @@ impl Motor {
         }
         continuar(&self.pausa)?;
         let r:Value=match self.servidor.api(Method::POST,&format!("/api/envios/{}/concluir",p.envio),Some(&self.token),Some(json!({"aparelho":"Desktop"}))).await {Ok(r)=>r,Err(e)=>{if e.contains("HTTP 404"){self.db.execute("DELETE FROM pendente WHERE path=?",[path]).map_err(err)?;}return Err(e)}};
-        let n:No=serde_json::from_value(r["no"].clone()).map_err(err)?;evento(&self.painel,format!("Enviado: {path}"));Ok((n,r["conflito"].as_bool().unwrap_or(false)))
+        let n:No=serde_json::from_value(r["no"].clone()).map_err(err)?;evento(&self.painel,"enviado",path,"Enviado".into());Ok((n,r["conflito"].as_bool().unwrap_or(false)))
     }
     fn guardar_local(&self,path:&str)->R<()> {
         let src=caminho_seguro(&self.raiz,path)?;
@@ -327,7 +333,7 @@ impl Motor {
         if fs::symlink_metadata(&lixo).is_ok_and(|m|m.file_type().is_symlink()){return Err("Lixeira local inválida".into())}
         fs::create_dir_all(&lixo).map_err(err)?;
         let dest=lixo.join(format!("{}-{}-{}",agora(),uuid::Uuid::new_v4(),src.file_name().unwrap().to_string_lossy()));
-        fs::rename(src,&dest).map_err(err)?;evento(&self.painel,format!("Cópia local preservada na lixeira: {path}"));Ok(())
+        fs::rename(src,&dest).map_err(err)?;evento(&self.painel,"preservado",path,"Apagado na nuvem; a cópia deste computador foi guardada em .pugoticloud-lixeira".into());Ok(())
     }
     async fn baixar(&self,path:&str,n:&No,antes:Option<&Conteudo>)->R<()> {
         self.db.execute("INSERT OR IGNORE INTO downloads VALUES(?)",[path]).map_err(err)?;
@@ -354,7 +360,7 @@ impl Motor {
         let mut staging=tempfile::Builder::new().prefix(".pugoticloud-stage-").tempfile_in(dst.parent().unwrap()).map_err(err)?;
         let mut source=File::open(&temp).map_err(err)?;std::io::copy(&mut source,&mut staging).map_err(err)?;staging.as_file().sync_all().map_err(err)?;
         staging.persist_noclobber(&dst).map_err(|_|"O destino mudou durante o download; conteúdo preservado")?;
-        let _=fs::remove_file(temp);self.gravar(path,n,ler_conteudo(&dst,&self.pausa)?.assinatura())?;self.db.execute("DELETE FROM downloads WHERE path=?",[path]).map_err(err)?;evento(&self.painel,format!("Baixado e verificado: {path}"));Ok(())
+        let _=fs::remove_file(temp);self.gravar(path,n,ler_conteudo(&dst,&self.pausa)?.assinatura())?;self.db.execute("DELETE FROM downloads WHERE path=?",[path]).map_err(err)?;evento(&self.painel,"baixado",path,"Baixado".into());Ok(())
     }
     async fn excluir_remoto(&self,n:&No)->R<()> {let _:Value=self.servidor.api(Method::POST,&format!("/api/desktop/nos/{}/excluir",n.id),Some(&self.token),Some(json!({"paiId":n.pai_id,"nome":n.nome,"versaoId":n.versao_id}))).await?;Ok(())}
     async fn reconciliar_arquivo(&self,p:&String,locais:&BTreeMap<String,Local>,remotos:&RefCell<BTreeMap<String,No>>,base:&BTreeMap<String,Base>)->R<()> {
@@ -372,14 +378,14 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
                     if confere_manifesto(&caminho_seguro(&self.raiz,p)?, &remote_c)? {self.gravar(p,&n,c.assinatura())?;}
                     else if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.baixar(p,&n,Some(c)).await?;}
                     else {let (novo,conflito)=self.enviar(p,c,b,remotos).await?;
-                        if conflito {evento(&self.painel,format!("Conflito preservado na nuvem: {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;}
+                        if conflito {evento(&self.painel,"conflito",p,format!("Editado nos dois lados; a outra versão foi guardada como {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;}
                         else {self.gravar(p,&novo,c.assinatura())?;}
                     }
                 },
                 (Some(l),None)=>{let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
                     else {let (n,conflito)=self.enviar(p,c,None,remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.borrow_mut().insert(p.clone(),n);}
                 },
-                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.borrow_mut().remove(p);evento(&self.painel,format!("Movido à lixeira remota: {p}"));}else{self.baixar(p,&n,None).await?;}},
+                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.borrow_mut().remove(p);evento(&self.painel,"excluido",p,"Apagado aqui; movido para a lixeira da nuvem".into());}else{self.baixar(p,&n,None).await?;}},
                 (None,None)=>{self.esquecer(p)?;},
             }
         
@@ -412,7 +418,7 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
             if let Ok(mut s)=self.painel.lock(){s.feitos+=1;}
             if let Err(e)=r {
                 if erro_geral(&e) {return Err(e)}
-                falhas+=1; evento(&self.painel,format!("Falha em {p}: {e}"));
+                falhas+=1; evento(&self.painel,"falha",p,e.clone());
             }
          }}
         let mut remotos=rem.into_inner();

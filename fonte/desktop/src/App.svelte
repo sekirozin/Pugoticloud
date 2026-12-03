@@ -1,14 +1,20 @@
 <script lang="ts">
+  // Janela do Pugoticloud no estilo dos clientes de sincronização (como o do Nextcloud): compacta, com a
+  // conta e atalhos no topo, o estado com o mesmo ícone da bandeja, a atividade recente e, numa tela à
+  // parte, as configurações. Em navegador comum, ?demo mostra dados de exemplo para revisar o visual.
   import { onMount, onDestroy } from 'svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
-  type Pasta = { id: string; nome: string };
-  type Config = { servidor: string; perfil: { nome: string; login: string; raizId: string; avatar?: string | null; administrador?: boolean }; selecao: null | { pastaLocal: string; tudo: boolean; pastas: string[] } };
-  type Login = { id: string; codigo: string; expiraEm: number; intervalo: number };
-  type Sync = { fase: string; item: string; bytes: number; total: number; ultima: number; atividade: string[]; erro: string | null; pausado: boolean; configurado: boolean; feitos: number; itens: number };
-  const FASES: Record<string, string> = { sincronizado: 'Sincronizado', sincronizando: 'Sincronizando', verificando: 'Verificando', enviando: 'Enviando', baixando: 'Baixando', pausado: 'Pausado', erro: 'Erro', parado: 'Parado' };
-  let etapa = $state(1);
-  let aba = $state<'status' | 'pastas' | 'atividade' | 'configuracoes'>('status');
+  import { DEMO_CONFIG, demoSync } from './demo';
+  import type { Config, Evento, Login, Pasta, Sync } from './tipos';
+
+  const nativo = isTauri();
+  const demo = !nativo && new URLSearchParams(location.search).has('demo');
+
+  type Tela = 'iniciando' | 'conectar' | 'escolher' | 'painel' | 'config';
+  let tela = $state<Tela>(nativo || demo ? 'iniciando' : 'conectar');
+  let aba = $state<'atividade' | 'problemas'>('atividade');
+  let menuAberto = $state(false);
   let endereco = $state('https://cloud.pugotilab.com');
   let servidor = $state('');
   let nome = $state('Meu computador');
@@ -23,18 +29,23 @@
   let selecionadas = $state<string[]>([]);
   let tudo = $state(true);
   let pastaLocal = $state('');
+  let editando = $state(false);
+  let autostart = $state<boolean | null>(null);
+  let sync = $state<Sync | null>(null);
+  let agora = $state(Date.now());
   let timer: ReturnType<typeof setTimeout> | undefined;
   let geracao = 0;
-  let sync = $state<Sync | null>(null);
   let pulso: ReturnType<typeof setInterval> | undefined;
-  const nativo = isTauri();
-  const mensagem = (e: unknown) => e instanceof Error ? e.message : String(e);
+
+  const mensagem = (e: unknown) => (e instanceof Error ? e.message : String(e));
   function esconderAvatar(e: Event) { (e.currentTarget as HTMLImageElement).hidden = true; }
 
   async function executar(fn: () => Promise<void>) {
     ocupado = true; erro = ''; aviso = '';
     try { await fn(); } catch (e) { erro = mensagem(e); } finally { ocupado = false; }
   }
+
+  // ---------- conexão ----------
   function pararConsulta() { geracao++; clearTimeout(timer); }
   async function conectar() {
     pararConsulta();
@@ -60,11 +71,13 @@
   }
   async function configurar(c: Config, editar = false) {
     config = c; servidor = c.servidor;
-    tudo = c.selecao?.tudo ?? true; pastaLocal = c.selecao?.pastaLocal ?? await invoke<string>('pasta_local_padrao');
+    tudo = c.selecao?.tudo ?? true;
+    pastaLocal = c.selecao?.pastaLocal ?? (nativo ? await invoke<string>('pasta_local_padrao') : '~/Pugoticloud');
     selecionadas = c.selecao?.pastas ?? [];
-    if (c.selecao && !editar) { etapa = 3; aba = 'status'; return; }
-    etapa = 2; caminho = [{ id: c.perfil.raizId, nome: 'Meus arquivos' }];
-    await carregar(false);
+    editando = editar;
+    if (c.selecao && !editar) { tela = 'painel'; return; }
+    tela = 'escolher'; caminho = [{ id: c.perfil.raizId, nome: 'Meus arquivos' }];
+    if (nativo) await carregar(false);
   }
   async function carregar(mais: boolean) {
     await executar(async () => {
@@ -76,7 +89,7 @@
     caminho = indice === undefined ? [...caminho, pasta] : caminho.slice(0, indice + 1);
     pastas = []; cursor = null; await carregar(false);
   }
-  function selecionar(id: string) { selecionadas = selecionadas.includes(id) ? selecionadas.filter(x => x !== id) : [...selecionadas, id]; }
+  function selecionar(id: string) { selecionadas = selecionadas.includes(id) ? selecionadas.filter((x) => x !== id) : [...selecionadas, id]; }
   async function escolherLocal() {
     await executar(async () => {
       const p = await open({ directory: true, multiple: false, title: 'Escolher pasta do Pugoticloud' });
@@ -86,112 +99,290 @@
   async function salvar() {
     await executar(async () => {
       config = await invoke<Config>('salvar_selecao', { selecao: { pastaLocal, tudo, pastas: selecionadas } });
-      etapa = 3; aba = 'status';
+      tela = editando ? 'config' : 'painel'; editando = false;
     });
   }
-  async function voltar() {
-    pararConsulta(); login = null;
-    await executar(async () => { await invoke('cancelar_login'); etapa = 1; config = null; servidor = ''; });
+  async function desconectar() {
+    pararConsulta(); login = null; menuAberto = false;
+    await executar(async () => { await invoke('cancelar_login'); tela = 'conectar'; config = null; servidor = ''; });
   }
-  async function atualizarSync() { try { sync = await invoke<Sync>('status_sync'); } catch { /* tenta de novo no próximo pulso */ } }
+
+  // ---------- estado da sincronização ----------
+  async function atualizarSync() {
+    agora = Date.now();
+    if (demo) { sync = demoSync(); return; }
+    try { sync = await invoke<Sync>('status_sync'); } catch { /* tenta de novo no próximo pulso */ }
+  }
   $effect(() => {
-    if (!nativo || etapa !== 3) return;
+    if (!(nativo || demo) || (tela !== 'painel' && tela !== 'config')) return;
     atualizarSync(); pulso = setInterval(atualizarSync, 2000);
     return () => clearInterval(pulso);
   });
-  async function pausar() { if (sync) await executar(async () => { await invoke('pausar_sync', { pausado: !sync!.pausado }); await atualizarSync(); }); }
-  async function agoraSync() { await executar(async () => { await invoke('sincronizar_agora'); await atualizarSync(); }); }
-  const faseNome = (s: Sync | null) => s ? (s.pausado ? 'Pausado' : FASES[s.fase] ?? (s.fase || 'Aguardando')) : 'Aguardando';
-  const ativo = (s: Sync | null) => !!s && !s.pausado && ['sincronizando', 'verificando', 'enviando', 'baixando'].includes(s.fase);
-  function tamanho(b: number) { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return `${b.toFixed(i ? 1 : 0)} ${u[i]}`; }
-  function quando(seg: number) { return seg ? new Date(seg * 1000).toLocaleString('pt-BR') : 'ainda não'; }
-  onMount(() => { if (nativo) executar(async () => { const c = await invoke<Config | null>('carregar_conexao'); if (c) await configurar(c); }); });
+  async function pausar() { menuAberto = false; if (sync && nativo) await executar(async () => { await invoke('pausar_sync', { pausado: !sync!.pausado }); await atualizarSync(); }); }
+  async function agoraSync() { menuAberto = false; if (nativo) await executar(async () => { await invoke('sincronizar_agora'); await atualizarSync(); }); }
+  const abrirPasta = (c?: string) => nativo && executar(async () => { await invoke('abrir_local', { caminho: c ?? null }); });
+  const abrirWeb = () => nativo && executar(async () => { await invoke('abrir_web'); });
+  async function abrirConfig() {
+    menuAberto = false; tela = 'config';
+    if (nativo) try { autostart = await invoke<boolean | null>('inicio_automatico'); } catch { autostart = null; }
+    else autostart = true;
+  }
+  async function alternarAutostart() {
+    if (!nativo || autostart === null) return;
+    await executar(async () => { autostart = await invoke<boolean>('definir_inicio_automatico', { ativo: !autostart }); });
+  }
+
+  // ---------- ícone de estado (o mesmo desenho da bandeja) ----------
+  const icones = new Map<string, string>();
+  let iconeUrl = $state('');
+  async function desenharIcone(nomeIcone: string) {
+    if (icones.has(nomeIcone)) { iconeUrl = icones.get(nomeIcone)!; return; }
+    if (!nativo) { iconeUrl = ''; return; }
+    const lado = 96;
+    const rgba = await invoke<number[]>('icone_estado', { nome: nomeIcone, lado });
+    const c = document.createElement('canvas'); c.width = c.height = lado;
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba), lado, lado), 0, 0);
+    icones.set(nomeIcone, c.toDataURL()); iconeUrl = icones.get(nomeIcone)!;
+  }
+  $effect(() => { if (sync?.icone) void desenharIcone(sync.icone); });
+
+  // ---------- atividade ----------
+  const PROBLEMAS = new Set(['falha', 'ignorado']);
+  const atividade = $derived((sync?.atividade ?? []).filter((e) => !PROBLEMAS.has(e.tipo)));
+  const problemas = $derived((sync?.atividade ?? []).filter((e) => PROBLEMAS.has(e.tipo)));
+  const ativo = $derived(!!sync && !sync.pausado && ['sincronizando', 'verificando', 'enviando', 'baixando'].includes(sync.fase));
+  const pct = $derived(sync && sync.itens > 0 ? Math.min(100, (sync.feitos / sync.itens) * 100) : 0);
+
+  const nomeDe = (c: string) => c.split('/').pop() || c;
+  const pastaDe = (c: string) => { const i = c.lastIndexOf('/'); return i > 0 ? c.slice(0, i) : 'Pugoticloud'; };
+  const ROTULO: Record<string, string> = { enviado: 'Enviado', baixado: 'Baixado', excluido: 'Apagado', conflito: 'Conflito', preservado: 'Apagado na nuvem', falha: 'Não sincronizado', ignorado: 'Ignorado', aviso: 'Aviso' };
+  function relativo(seg: number) {
+    const d = Math.max(0, Math.round(agora / 1000 - seg));
+    if (d < 45) return 'agora';
+    if (d < 3600) return `${Math.round(d / 60)} min`;
+    if (d < 86400) return `${Math.round(d / 3600)} h`;
+    return new Date(seg * 1000).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+  }
+  type Genero = 'pasta' | 'imagem' | 'video' | 'audio' | 'pdf' | 'texto' | 'compactado' | 'arquivo';
+  const EXT: Record<string, Genero> = {};
+  for (const e of 'jpg jpeg png gif webp avif heic bmp svg tif tiff'.split(' ')) EXT[e] = 'imagem';
+  for (const e of 'mp4 mkv mov avi webm m4v'.split(' ')) EXT[e] = 'video';
+  for (const e of 'mp3 flac wav ogg m4a opus aac'.split(' ')) EXT[e] = 'audio';
+  for (const e of 'zip rar 7z tar gz xz zst iso'.split(' ')) EXT[e] = 'compactado';
+  for (const e of 'txt md json js ts rs py html css svelte yml yaml toml csv xml sh doc docx odt xls xlsx ods'.split(' ')) EXT[e] = 'texto';
+  EXT.pdf = 'pdf';
+  function genero(e: Evento): Genero {
+    const n = nomeDe(e.caminho); const p = n.lastIndexOf('.');
+    return p > 0 ? EXT[n.slice(p + 1).toLowerCase()] ?? 'arquivo' : e.tipo === 'ignorado' ? 'pasta' : 'arquivo';
+  }
+
+  function fecharMenu(e: MouseEvent) { if (menuAberto && !(e.target as HTMLElement).closest('.menu, .mais')) menuAberto = false; }
+  function tecla(e: KeyboardEvent) { if (e.key === 'Escape') { if (menuAberto) menuAberto = false; else if (tela === 'config') tela = 'painel'; } }
+
+  onMount(() => {
+    if (demo) { void configurar(DEMO_CONFIG); return; }
+    if (nativo) executar(async () => {
+      try { const c = await invoke<Config | null>('carregar_conexao'); if (c) await configurar(c); }
+      finally { if (tela === 'iniciando') tela = 'conectar'; }
+    });
+  });
   onDestroy(pararConsulta);
 </script>
 
-<div class="app">
-  <aside>
-    <div class="brand"><span class="mark">p.</span>pugoticloud</div>
-    {#if etapa < 3}
-    <div class="intro"><span class="eyebrow">CONFIGURAÇÃO RÁPIDA</span><h1>Conecte e escolha.</h1><p>O navegador cuida do acesso. Você só decide onde os arquivos ficarão.</p></div>
-    <ol class="steps" aria-label="Etapas da conexão">
-      {#each ['Conectar', 'Escolher pastas', 'Pronto'] as titulo, i}
-        <li class:active={etapa === i + 1} class:done={etapa > i + 1} aria-current={etapa === i + 1 ? 'step' : undefined}><span>{etapa > i + 1 ? '✓' : `0${i + 1}`}</span><div>{titulo}<small>{['Autorize no navegador', 'Defina local e conteúdo', 'Revise a configuração'][i]}</small></div></li>
-      {/each}
-    </ol>
-    {:else if config}
-      <div class="side-account"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}{#if config.perfil.avatar}<img src={config.perfil.avatar} alt="" onerror={esconderAvatar}>{/if}</span><div><strong>{config.perfil.nome}</strong><small>@{config.perfil.login}</small></div>{#if config.perfil.administrador}<span class="admin-badge">Administrador</span>{/if}</div>
-      <nav class="app-nav" aria-label="Navegação principal">
-        <button class:active={aba === 'status'} onclick={() => aba = 'status'}><span>◉</span>Status</button>
-        <button class:active={aba === 'pastas'} onclick={() => aba = 'pastas'}><span>□</span>Pastas</button>
-        <button class:active={aba === 'atividade'} onclick={() => aba = 'atividade'}><span>≡</span>Atividade</button>
-        <button class:active={aba === 'configuracoes'} onclick={() => aba = 'configuracoes'}><span>⚙</span>Configurações</button>
-      </nav>
+<svelte:window onclick={fecharMenu} onkeydown={tecla} />
+
+{#snippet icone(n: string)}
+  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+    {#if n === 'pasta'}<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+    {:else if n === 'web'}<circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17" />
+    {:else if n === 'mais'}<circle cx="6" cy="12" r="1.4" class="cheio" /><circle cx="12" cy="12" r="1.4" class="cheio" /><circle cx="18" cy="12" r="1.4" class="cheio" />
+    {:else if n === 'voltar'}<path d="M15 5l-7 7 7 7" />
+    {:else if n === 'enviado'}<path d="M12 19V6M6.5 11.5 12 6l5.5 5.5" />
+    {:else if n === 'baixado'}<path d="M12 5v13M6.5 12.5 12 18l5.5-5.5" />
+    {:else if n === 'excluido' || n === 'preservado'}<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />
+    {:else if n === 'conflito'}<path d="M7 4v10M7 14a3 3 0 1 0 0 .01M17 4v4a5 5 0 0 1-5 5H9" />
+    {:else if n === 'falha' || n === 'aviso'}<path d="M12 4 21 19H3z" /><path d="M12 10v4M12 16.5v.5" />
+    {:else if n === 'ignorado'}<circle cx="12" cy="12" r="8" /><path d="M6.5 17.5l11-11" />
+    {:else if n === 'pausa'}<path d="M9 6v12M15 6v12" />
+    {:else if n === 'sincronizar'}<path d="M19 12a7 7 0 0 1-12 4.9M5 12a7 7 0 0 1 12-4.9M17 3.5v3.6h-3.6M7 20.5v-3.6h3.6" />
+    {:else if n === 'config'}<circle cx="12" cy="12" r="3" /><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+    {:else if n === 'sair'}<path d="M14 5h5v14h-5M10 8l-4 4 4 4M6 12h10" />
     {/if}
-    <footer>DESKTOP <span>Versão 0.4</span></footer>
-  </aside>
-  <main class:dashboard={etapa === 3}>
-    <header><span>{etapa === 3 ? 'PUGOTICLOUD DESKTOP' : 'CONFIGURAR COMPUTADOR'}</span><span>{etapa === 3 ? servidor.replace(/^https?:\/\//, '') : `0${etapa} / 03`}</span></header>
-    {#if !nativo}<div class="notice">Prévia da interface. Abra o aplicativo desktop para conectar uma conta.</div>{/if}
-    {#if erro}<div class="error" role="alert">{erro}</div>{/if}
-    {#if aviso}<div class="notice" role="status">{aviso}</div>{/if}
-    {#if etapa === 1}
-      <section class="welcome"><div class="symbol" aria-hidden="true">◎</div><h2>Bem-vindo ao Pugoticloud</h2><p>Conecte sua conta para acessar seus arquivos neste computador.</p>
-        <form onsubmit={e => { e.preventDefault(); conectar(); }}>
-          <label for="nome">Nome deste computador</label><input id="nome" bind:value={nome} maxlength="80" required disabled={ocupado || !!login}>
-          <details class="advanced"><summary>Alterar servidor</summary><label for="servidor">Endereço do servidor</label><input id="servidor" bind:value={endereco} placeholder="https://nuvem.exemplo.com" spellcheck="false" autocomplete="url" required disabled={ocupado || !!login}></details>
-          {#if login}<div class="code"><small>Confirme este código no navegador</small><strong>{login.codigo}</strong><span>Aguardando sua autorização…</span></div><button type="button" class="secondary reopen" onclick={() => executar(async () => { await invoke('abrir_login'); })} disabled={ocupado}>Abrir navegador novamente ↗</button>
-          {:else}<button class="primary" disabled={ocupado || !nativo || !nome.trim()}>{ocupado ? 'Conectando…' : 'Entrar com Pugotilab Auth'} <span>↗</span></button>{/if}
-        </form>
-        <div class="footnote"><span aria-hidden="true">◇</span> Sua senha nunca é digitada ou armazenada neste aplicativo.</div>
-      </section>
-    {:else if etapa === 2 && config}
-      <section class="folders"><h2>Escolha o que fica neste computador</h2><p>Você pode trazer tudo ou apenas algumas pastas.</p>
-        <div class="account"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}</span><div><strong>{config.perfil.nome}</strong><small>{config.perfil.login} · {servidor}</small></div></div>
-        <div class="local"><div><label for="escolher-local">Pasta local</label><span>{pastaLocal || 'Carregando pasta padrão…'}</span></div><button id="escolher-local" class="secondary" onclick={escolherLocal} disabled={ocupado}>Alterar…</button></div>
-        <fieldset disabled={ocupado}><legend>Pastas da nuvem</legend><label class="option"><input type="radio" name="modo" checked={tudo} onchange={() => tudo = true}>Todos os arquivos e pastas</label><label class="option"><input type="radio" name="modo" checked={!tudo} onchange={() => tudo = false}>Somente as pastas que eu escolher</label></fieldset>
-        {#if !tudo}<div class="browser"><nav aria-label="Caminho da pasta">{#each caminho as p, i}<button disabled={ocupado} onclick={() => navegar(p, i)}>{p.nome}</button>{#if i < caminho.length - 1}<span>/</span>{/if}{/each}</nav>
-          <div class="folder-list">{#each pastas as p}<div class="folder-row"><label><input type="checkbox" checked={selecionadas.includes(p.id)} onchange={() => selecionar(p.id)} disabled={ocupado}><span aria-hidden="true">▱</span>{p.nome}</label><button aria-label={`Abrir ${p.nome}`} onclick={() => navegar(p)} disabled={ocupado}>→</button></div>{/each}
-          {#if !pastas.length}<p class="empty">{ocupado ? 'Carregando pastas…' : 'Nenhuma subpasta nesta página.'}</p>{/if}
-          {#if cursor}<button class="text" onclick={() => carregar(true)} disabled={ocupado}>Carregar mais</button>{/if}</div>
-          <div class="selection">{selecionadas.length} pasta(s) selecionada(s) · inclui as subpastas</div></div>{/if}
-        <button class="primary" onclick={salvar} disabled={ocupado || !pastaLocal || (!tudo && !selecionadas.length)}>{ocupado ? 'Salvando…' : 'Concluir configuração'}<span>→</span></button>
-        <button class="text" onclick={voltar} disabled={ocupado}>Usar outra conta</button>
-      </section>
-    {:else if etapa === 3 && config}
-      <section class="workspace">
-        {#if aba === 'status'}
-          <div class="page-title"><div><span class="eyebrow">VISÃO GERAL</span><h2>Seu Pugoticloud</h2><p>Conta conectada e configuração deste computador.</p></div><span class="state-chip" class:warn={sync?.pausado} class:bad={sync?.fase === 'erro'}><i></i>{faseNome(sync)}</span></div>
-          <div class="status-card" class:bad={sync?.fase === 'erro'}><div class="status-icon">{sync?.fase === 'erro' ? '!' : sync?.pausado ? 'Ⅱ' : ativo(sync) ? '↻' : '✓'}</div><div class="status-body">
-            <strong>{sync?.fase === 'erro' ? 'Falha na sincronização' : sync?.pausado ? 'Sincronização pausada' : ativo(sync) ? `${faseNome(sync)}…` : 'Arquivos em dia'}</strong>
-            {#if sync?.erro}<span class="sync-error">{sync.erro}</span>{:else if ativo(sync) && sync?.item}<span>{sync.item}</span>{/if}
-            {#if ativo(sync) && sync && sync.itens > 0}<div class="progress" role="progressbar" aria-label="Itens conferidos" aria-valuemin="0" aria-valuemax={sync.itens} aria-valuenow={sync.feitos}><i style:width={`${Math.min(100, sync.feitos / sync.itens * 100)}%`}></i></div><span>{sync.feitos.toLocaleString('pt-BR')} de {sync.itens.toLocaleString('pt-BR')} itens{sync.total > 0 ? ` · arquivo atual: ${tamanho(sync.bytes)} de ${tamanho(sync.total)}` : ''}</span>
-            {:else if ativo(sync) && sync && sync.total > 0}<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax={sync.total} aria-valuenow={sync.bytes}><i style:width={`${Math.min(100, sync.bytes / sync.total * 100)}%`}></i></div><span>{tamanho(sync.bytes)} de {tamanho(sync.total)}</span>{/if}
-            <span>Última sincronização: {quando(sync?.ultima ?? 0)}</span>
-          </div></div>
-          <div class="sync-actions"><button class="secondary" onclick={pausar} disabled={ocupado || !sync}>{sync?.pausado ? 'Retomar' : 'Pausar'}</button><button class="secondary" onclick={agoraSync} disabled={ocupado || !sync || sync.pausado}>Sincronizar agora</button></div>
-          <div class="workspace-grid">
-            <article><small>CONTA</small><div class="identity"><span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}{#if config.perfil.avatar}<img src={config.perfil.avatar} alt="" onerror={esconderAvatar}>{/if}</span><div><strong>{config.perfil.nome}</strong><span>@{config.perfil.login}</span></div></div>{#if config.perfil.administrador}<span class="admin-badge wide">Administrador do Pugoticloud</span>{/if}</article>
-            <article><small>PASTA LOCAL</small><strong class="path">{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas' : `${selecionadas.length} pasta(s) selecionada(s)`}</span><button class="inline-action" onclick={() => aba = 'pastas'}>Gerenciar pastas →</button></article>
-          </div>
-        {:else if aba === 'pastas'}
-          <div class="page-title"><div><span class="eyebrow">SINCRONIZAÇÃO</span><h2>Pastas</h2><p>Escolha o conteúdo que ficará disponível neste computador.</p></div><button class="secondary" onclick={() => configurar(config!, true)}>Editar seleção</button></div>
-          <article class="folder-card"><div class="folder-large">□</div><div><strong>{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas da nuvem' : `${selecionadas.length} pasta(s) escolhida(s), incluindo subpastas`}</span></div><span class="state-muted">{faseNome(sync)}</span></article>
-        {:else if aba === 'atividade'}
-          <div class="page-title"><div><span class="eyebrow">HISTÓRICO</span><h2>Atividade</h2><p>Acompanhe transferências, alterações e conflitos.</p></div></div>
-          {#if sync?.atividade.length}<ul class="activity">{#each sync.atividade as a}<li>{a}</li>{/each}</ul>
-          {:else}<div class="empty-state"><span>≡</span><h3>Nenhuma atividade ainda</h3><p>Envios, downloads e conflitos deste computador aparecerão aqui.</p></div>{/if}
+  </svg>
+{/snippet}
+
+{#snippet arquivo(g: Genero)}
+  <span class="tipo {g}" aria-hidden="true">
+    <svg viewBox="0 0 24 24">
+      {#if g === 'pasta'}<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+      {:else}<path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" />
+        {#if g === 'imagem'}<path d="M8.5 17l2.5-3 2 2 1.5-2 1.5 3z" class="cheio" />
+        {:else if g === 'video'}<path d="M10 11v5l4-2.5z" class="cheio" />
+        {:else if g === 'audio'}<path d="M11 17.5a1.5 1.5 0 1 1 0-.01V11l4-1" />
+        {:else if g === 'pdf' || g === 'texto'}<path d="M9 12h6M9 15h6M9 18h4" />
+        {:else if g === 'compactado'}<path d="M12 8v1M12 11v1M12 14v1M11 16.5h2v2h-2z" />{/if}
+      {/if}
+    </svg>
+  </span>
+{/snippet}
+
+<div class="janela">
+  {#if erro}<div class="faixa erro" role="alert">{erro}<button aria-label="Fechar aviso" onclick={() => (erro = '')}>×</button></div>{/if}
+  {#if aviso}<div class="faixa" role="status">{aviso}</div>{/if}
+  {#if !nativo && !demo}<div class="faixa">Prévia da interface. Abra o aplicativo desktop para conectar uma conta (ou use ?demo).</div>{/if}
+
+  {#if tela === 'iniciando'}
+    <section class="abrindo" aria-busy="true"><span class="logo">p.</span><span>Abrindo o Pugoticloud…</span></section>
+
+  {:else if tela === 'conectar'}
+    <section class="boas-vindas">
+      <div class="marca"><span class="logo">p.</span><span>pugoticloud</span></div>
+      <h1>Seus arquivos, neste computador</h1>
+      <p>Conecte sua conta para manter uma pasta deste computador sincronizada com o Pugoticloud.</p>
+      <form onsubmit={(e) => { e.preventDefault(); conectar(); }}>
+        <label for="nome">Nome deste computador</label>
+        <input id="nome" bind:value={nome} maxlength="80" required disabled={ocupado || !!login} />
+        <details><summary>Outro servidor</summary>
+          <label for="servidor">Endereço do servidor</label>
+          <input id="servidor" bind:value={endereco} placeholder="https://nuvem.exemplo.com" spellcheck="false" autocomplete="url" required disabled={ocupado || !!login} />
+        </details>
+        {#if login}
+          <div class="codigo"><small>Confirme este código no navegador</small><strong>{login.codigo}</strong><span>Aguardando autorização…</span></div>
+          <button type="button" class="botao" onclick={() => executar(async () => { await invoke('abrir_login'); })} disabled={ocupado}>Abrir o navegador de novo</button>
         {:else}
-          <div class="page-title"><div><span class="eyebrow">PREFERÊNCIAS</span><h2>Configurações</h2><p>Conta, servidor e opções deste computador.</p></div></div>
-          <div class="settings-list"><div><span>Conta</span><strong>{config.perfil.nome} · @{config.perfil.login}</strong></div><div><span>Servidor</span><strong>{servidor}</strong></div><div><span>Pasta local</span><strong>{pastaLocal}</strong></div></div>
-          <button class="secondary danger-soft" onclick={voltar} disabled={ocupado}>Desconectar e usar outra conta</button>
+          <button class="botao primario" disabled={ocupado || !nativo || !nome.trim()}>{ocupado ? 'Conectando…' : 'Entrar com a conta Pugotilab'}</button>
         {/if}
-      </section>
-      <section class="complete"><div class="success" aria-hidden="true">✓</div><span class="eyebrow">CONFIGURAÇÃO CONCLUÍDA</span><h2>Tudo pronto neste computador</h2><p>Sua conta e suas pastas foram salvas com segurança.</p>
-        <div class="summary"><div><small>Conta</small><strong>{config.perfil.nome}</strong><span>{config.perfil.login}</span></div><div><small>Pasta local</small><strong>{pastaLocal}</strong><span>{tudo ? 'Todos os arquivos e pastas' : `${selecionadas.length} pasta(s) selecionada(s)`}</span></div></div>
-        <button class="primary" onclick={() => configurar(config!, true)} disabled={ocupado}>Alterar pastas <span>→</span></button>
-        <button class="text" onclick={voltar} disabled={ocupado}>Conectar outra conta ou servidor</button>
-      </section>
-    {/if}
-  </main>
+      </form>
+      <p class="nota">A senha é digitada só no navegador; este aplicativo nunca a vê.</p>
+    </section>
+
+  {:else if tela === 'escolher' && config}
+    <header class="topo simples">
+      {#if editando}<button class="icone-botao" title="Voltar" onclick={() => (tela = 'config')}>{@render icone('voltar')}</button>{/if}
+      <h2>{editando ? 'Pastas sincronizadas' : 'Escolha o que sincronizar'}</h2>
+    </header>
+    <section class="escolher">
+      <div class="campo"><div><small>Pasta neste computador</small><strong title={pastaLocal}>{pastaLocal || 'Carregando…'}</strong></div><button class="botao" onclick={escolherLocal} disabled={ocupado}>Alterar…</button></div>
+      <fieldset disabled={ocupado}>
+        <label class="opcao"><input type="radio" name="modo" checked={tudo} onchange={() => (tudo = true)} /><span><strong>Tudo</strong><small>Todos os arquivos e pastas da nuvem</small></span></label>
+        <label class="opcao"><input type="radio" name="modo" checked={!tudo} onchange={() => (tudo = false)} /><span><strong>Só algumas pastas</strong><small>Escolha abaixo; as subpastas vêm junto</small></span></label>
+      </fieldset>
+      {#if !tudo}
+        <div class="navegador">
+          <nav aria-label="Caminho">{#each caminho as p, i}<button disabled={ocupado} onclick={() => navegar(p, i)}>{p.nome}</button>{#if i < caminho.length - 1}<span>›</span>{/if}{/each}</nav>
+          <div class="lista-pastas">
+            {#each pastas as p (p.id)}
+              <div class="linha-pasta"><label><input type="checkbox" checked={selecionadas.includes(p.id)} onchange={() => selecionar(p.id)} disabled={ocupado} />{@render arquivo('pasta')}<span>{p.nome}</span></label><button class="icone-botao" aria-label={`Abrir ${p.nome}`} onclick={() => navegar(p)} disabled={ocupado}>›</button></div>
+            {/each}
+            {#if !pastas.length}<p class="vazio-curto">{ocupado ? 'Carregando…' : 'Nenhuma subpasta aqui.'}</p>{/if}
+            {#if cursor}<button class="link" onclick={() => carregar(true)} disabled={ocupado}>Carregar mais</button>{/if}
+          </div>
+          <small class="contagem">{selecionadas.length} pasta(s) selecionada(s)</small>
+        </div>
+      {/if}
+    </section>
+    <footer class="rodape-acoes">
+      {#if !editando}<button class="link" onclick={desconectar} disabled={ocupado}>Usar outra conta</button>{/if}
+      <button class="botao primario" onclick={salvar} disabled={ocupado || !pastaLocal || (!tudo && !selecionadas.length) || !nativo}>{ocupado ? 'Salvando…' : editando ? 'Salvar' : 'Começar a sincronizar'}</button>
+    </footer>
+
+  {:else if tela === 'painel' && config}
+    <header class="topo">
+      <div class="conta">
+        <span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}{#if config.perfil.avatar}<img src={config.perfil.avatar} alt="" onerror={esconderAvatar} />{/if}</span>
+        <div><strong>{config.perfil.nome}</strong><small>{servidor.replace(/^https?:\/\//, '').replace(/\/$/, '')}</small></div>
+      </div>
+      <div class="atalhos">
+        <button class="icone-botao" title="Abrir a pasta do Pugoticloud" onclick={() => abrirPasta()}>{@render icone('pasta')}</button>
+        <button class="icone-botao" title="Abrir no navegador" onclick={abrirWeb}>{@render icone('web')}</button>
+        <button class="icone-botao mais" title="Mais opções" aria-haspopup="menu" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}>{@render icone('mais')}</button>
+        {#if menuAberto}
+          <div class="menu" role="menu">
+            <button role="menuitem" onclick={pausar} disabled={!sync}>{@render icone(sync?.pausado ? 'sincronizar' : 'pausa')}{sync?.pausado ? 'Retomar sincronização' : 'Pausar sincronização'}</button>
+            <button role="menuitem" onclick={agoraSync} disabled={!sync || sync.pausado}>{@render icone('sincronizar')}Sincronizar agora</button>
+            <hr />
+            <button role="menuitem" onclick={abrirConfig}>{@render icone('config')}Configurações</button>
+          </div>
+        {/if}
+      </div>
+    </header>
+
+    <section class="estado" class:erro={sync?.icone === 'erro'} class:offline={sync?.icone === 'offline'}>
+      {#if iconeUrl}<img class="icone-estado" src={iconeUrl} alt="" />{:else}<span class="icone-estado reserva" class:girando={ativo}></span>{/if}
+      <div class="texto-estado">
+        <strong>{sync?.titulo ?? 'Iniciando…'}</strong>
+        {#each (sync?.detalhe ?? '').split('\n').filter(Boolean) as linha}<span>{linha}</span>{/each}
+        {#if ativo && sync && sync.itens > 0}<div class="barra" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct)}><i style:width={`${pct}%`}></i></div>{/if}
+      </div>
+      {#if sync?.pausado}<button class="botao pequeno" onclick={pausar}>Retomar</button>{/if}
+    </section>
+
+    <div class="abas" role="tablist">
+      <button role="tab" aria-selected={aba === 'atividade'} class:ativa={aba === 'atividade'} onclick={() => (aba = 'atividade')}>Atividade</button>
+      <button role="tab" aria-selected={aba === 'problemas'} class:ativa={aba === 'problemas'} onclick={() => (aba = 'problemas')}>Não sincronizados{#if problemas.length}<span class="contador">{problemas.length}</span>{/if}</button>
+    </div>
+
+    <section class="lista" role="tabpanel">
+      {#each aba === 'atividade' ? atividade : problemas as e, i (i + e.caminho + e.quando)}
+        {#if e.caminho && e.tipo !== 'aviso'}
+          <button class="evento" title={`${e.texto}\n${e.caminho}`} onclick={() => abrirPasta(e.caminho)}>
+            {@render arquivo(genero(e))}
+            <span class="corpo">
+              <span class="nome">{nomeDe(e.caminho)}</span>
+              {#if e.tipo === 'enviado' || e.tipo === 'baixado'}
+                <span class="detalhe"><span class="acao {e.tipo}">{@render icone(e.tipo)}{ROTULO[e.tipo]}</span><span class="sep">·</span>{pastaDe(e.caminho)}</span>
+              {:else}
+                <span class="detalhe"><span class="acao {e.tipo}">{@render icone(e.tipo)}{ROTULO[e.tipo] ?? e.tipo}</span><span class="sep">·</span>{pastaDe(e.caminho)}</span>
+                <span class="detalhe longo">{e.texto}</span>
+              {/if}
+            </span>
+            <time>{relativo(e.quando)}</time>
+          </button>
+        {:else}
+          <div class="evento informativo">
+            <span class="tipo aviso" aria-hidden="true">{@render icone('aviso')}</span>
+            <span class="corpo"><span class="detalhe longo">{e.texto}</span></span>
+            <time>{relativo(e.quando)}</time>
+          </div>
+        {/if}
+      {:else}
+        <div class="vazio">
+          {#if aba === 'atividade'}<strong>Nenhuma atividade recente</strong><span>Arquivos enviados e baixados por este computador aparecem aqui.</span>
+          {:else}<strong>Tudo sincronizado</strong><span>Arquivos que não puderem ser sincronizados aparecem aqui, com o motivo.</span>{/if}
+        </div>
+      {/each}
+    </section>
+
+  {:else if tela === 'config' && config}
+    <header class="topo simples">
+      <button class="icone-botao" title="Voltar" onclick={() => (tela = 'painel')}>{@render icone('voltar')}</button>
+      <h2>Configurações</h2>
+    </header>
+    <section class="config">
+      <h3>Conta</h3>
+      <div class="grupo">
+        <div class="item-config conta">
+          <span class="avatar">{config.perfil.nome.slice(0, 1).toUpperCase()}{#if config.perfil.avatar}<img src={config.perfil.avatar} alt="" onerror={esconderAvatar} />{/if}</span>
+          <div><strong>{config.perfil.nome} {#if config.perfil.administrador}<span class="selo">admin</span>{/if}</strong><small>@{config.perfil.login} · {servidor.replace(/^https?:\/\//, '').replace(/\/$/, '')}</small></div>
+        </div>
+        <div class="item-config"><button class="link perigo" onclick={desconectar} disabled={ocupado}>{@render icone('sair')}Desconectar esta conta</button></div>
+      </div>
+
+      <h3>Sincronização</h3>
+      <div class="grupo">
+        <div class="item-config"><div><span>Pasta neste computador</span><small title={pastaLocal}>{pastaLocal}</small></div><button class="botao pequeno" onclick={() => abrirPasta()}>Abrir</button></div>
+        <div class="item-config"><div><span>Pastas da nuvem</span><small>{tudo ? 'Tudo' : `${selecionadas.length} pasta(s) escolhida(s)`}</small></div><button class="botao pequeno" onclick={() => configurar(config!, true)}>Alterar…</button></div>
+        <div class="item-config"><div><span>Não sincronizadas</span><small>Pastas geradas por ferramentas de programação: node_modules, .venv, __pycache__, build do Gradle e target do Rust/Maven.</small></div></div>
+      </div>
+
+      <h3>Geral</h3>
+      <div class="grupo">
+        <label class="item-config alternar">
+          <div><span>Iniciar com o sistema</span><small>{autostart === null ? 'Ainda não disponível neste sistema' : 'Abre minimizado na área de notificações'}</small></div>
+          <input type="checkbox" role="switch" checked={!!autostart} disabled={autostart === null || ocupado} onchange={alternarAutostart} />
+        </label>
+      </div>
+      <p class="versao">Pugoticloud para desktop · versão 0.5</p>
+    </section>
+  {/if}
 </div>

@@ -401,7 +401,81 @@ fn status_sync(estado: State<'_, Estado>) -> Result<Value, String> {
     let mut v = serde_json::to_value(s).map_err(|_| "Status inválido")?;
     v["pausado"] = json!(estado.pausa.load(Ordering::SeqCst));
     v["configurado"] = json!(configurado);
+    // Mesmo resumo da bandeja: a janela e o ícone dizem a mesma coisa.
+    let (icone, titulo, detalhe) = resumo(&estado);
+    v["icone"] = json!(nome_icone(icone));
+    v["titulo"] = json!(titulo);
+    v["detalhe"] = json!(detalhe);
     Ok(v)
+}
+
+fn nome_icone(e: crate::icones::Estado) -> &'static str {
+    use crate::icones::Estado as I;
+    match e { I::Sincronizando => "sincronizando", I::EmDia => "em-dia", I::Pausado => "pausado", I::Offline => "offline", I::Erro => "erro" }
+}
+
+/// Ícone de estado (o mesmo da bandeja) em RGBA, para a janela desenhar.
+#[tauri::command]
+fn icone_estado(nome: String, lado: u32) -> Vec<u8> {
+    use crate::icones::Estado as I;
+    let e = match nome.as_str() { "em-dia" => I::EmDia, "pausado" => I::Pausado, "offline" => I::Offline, "erro" => I::Erro, _ => I::Sincronizando };
+    crate::icones::desenhar(e, lado.clamp(16, 256))
+}
+
+fn pasta_local(estado: &Estado) -> Result<std::path::PathBuf, String> {
+    let c = estado.conexao.lock().map_err(|_| "Estado indisponível")?;
+    let sel = c.as_ref().and_then(|c| c.config.selecao.as_ref()).ok_or("Sincronização não configurada")?;
+    Ok(std::path::PathBuf::from(&sel.pasta_local))
+}
+
+/// Abre a pasta local no gerenciador de arquivos; com `caminho`, mostra o item (ou a pasta dele, se sumiu).
+#[tauri::command]
+fn abrir_local(caminho: Option<String>, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let raiz = pasta_local(&estado)?;
+    let Some(rel) = caminho.filter(|c| !c.is_empty()) else {
+        return app.opener().open_path(raiz.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
+    };
+    let mut alvo = crate::sync::caminho_seguro(&raiz, &rel)?;
+    if alvo.exists() {
+        return app.opener().reveal_item_in_dir(&alvo).map_err(|e| e.to_string());
+    }
+    while !alvo.exists() && alvo.pop() && alvo.starts_with(&raiz) {}
+    let alvo = if alvo.starts_with(&raiz) { alvo } else { raiz };
+    app.opener().open_path(alvo.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Abre o Pugoticloud no navegador.
+#[tauri::command]
+fn abrir_web(app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = estado.conexao.lock().map_err(|_| "Estado indisponível")?.as_ref().map(|c| c.config.servidor.clone()).ok_or("Conta não conectada")?;
+    if !url.starts_with("https://") && !url.starts_with("http://") { return Err("Endereço inválido".into()); }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Início automático com o sistema (Linux: ~/.config/autostart).
+fn arquivo_autostart() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    { std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config/autostart/pugoticloud.desktop")) }
+    #[cfg(not(target_os = "linux"))]
+    { None }
+}
+#[tauri::command]
+fn inicio_automatico() -> Option<bool> { arquivo_autostart().map(|p| p.exists()) }
+#[tauri::command]
+fn definir_inicio_automatico(ativo: bool) -> Result<bool, String> {
+    let p = arquivo_autostart().ok_or("Ainda não disponível neste sistema")?;
+    if ativo {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        // Prefere o lançador instalado (~/.local/bin/pugoticloud) ao binário direto.
+        let lancador = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/pugoticloud")).filter(|l| l.exists()).unwrap_or(exe);
+        if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+        std::fs::write(&p, format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza a pasta do Pugoticloud\nExec=\"{}\" --minimizado\nIcon=folder-cloud\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", lancador.display())).map_err(|e| e.to_string())?;
+    } else if p.exists() {
+        std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+    }
+    Ok(p.exists())
 }
 
 #[tauri::command]
@@ -721,7 +795,12 @@ pub fn run() {
             salvar_selecao,
             status_sync,
             pausar_sync,
-            sincronizar_agora
+            sincronizar_agora,
+            icone_estado,
+            abrir_local,
+            abrir_web,
+            inicio_automatico,
+            definir_inicio_automatico
         ])
         .run(tauri::generate_context!())
         .expect("Não foi possível iniciar o Pugoticloud");
