@@ -76,14 +76,60 @@ jobs:
             fonte/desktop/src-tauri/target/release/bundle/deb/*.deb
             fonte/desktop/src-tauri/target/release/bundle/nsis/*.exe
 
-  publicar:
+  # Instala o .exe numa máquina Windows limpa, abre o app e confere se ele continua de pé; guarda um screenshot.
+  testar-windows:
     needs: compilar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pugoticloud-desktop-Windows
+          path: pacote
+      - name: Instalar, abrir e verificar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $instalador = Get-ChildItem pacote -Recurse -Filter *.exe | Select-Object -First 1
+          "Instalador: $($instalador.Name) ($([math]::Round($instalador.Length/1MB,1)) MB)"
+          Start-Process $instalador.FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter pugoticloud-desktop.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw 'O app não foi encontrado depois da instalação' }
+          "Instalado em: $($app.FullName)"
+          $atalho = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*Pugoticloud*' -ErrorAction SilentlyContinue
+          if (-not $atalho) { throw 'Atalho do Menu Iniciar não foi criado' }
+          "Atalho: $($atalho.FullName)"
+          if (Test-Path 'HKCU:\Software\Classes\pugoticloud') { 'Link pugoticloud:// registrado' } else { Write-Warning 'Link pugoticloud:// não registrado (o login funciona sem ele)' }
+          $p = Start-Process $app.FullName -PassThru
+          Start-Sleep -Seconds 25
+          if ($p.HasExited) { throw "O app fechou sozinho (código $($p.ExitCode))" }
+          $janela = (Get-Process -Id $p.Id).MainWindowTitle
+          "App rodando (pid $($p.Id)), janela: '$janela', memória: $([math]::Round((Get-Process -Id $p.Id).WorkingSet64/1MB)) MB"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try {
+            $t = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $t.Width, $t.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($t.Location, [System.Drawing.Point]::Empty, $t.Size)
+            $bmp.Save("$PWD\tela-windows.png")
+            'Screenshot salvo'
+          } catch { Write-Warning "Sem screenshot: $_" }
+          Stop-Process -Id $p.Id -Force
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tela-windows
+          path: tela-windows.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  publicar:
+    needs: [compilar, testar-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: pugoticloud-desktop-*
           path: pacotes
           merge-multiple: true
       - name: Criar o Release
