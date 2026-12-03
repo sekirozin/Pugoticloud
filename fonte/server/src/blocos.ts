@@ -59,6 +59,8 @@ export class Armazem {
 }
 
 async function sincronizarPasta(pasta: string): Promise<void> {
+  // Windows não abre pastas como arquivo (EISDIR/EPERM) e o NTFS já registra o rename no próprio diário.
+  if (process.platform === 'win32') return;
   const fh = await open(pasta, 'r');
   try {
     await fh.sync();
