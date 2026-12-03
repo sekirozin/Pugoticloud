@@ -666,11 +666,18 @@ async fn carregar_conexao(
     let token = cofre(&config)?
         .get_password()
         .map_err(|_| "Desbloqueie o cofre do sistema ou conecte sua conta novamente")?;
-    let perfil = servidor.perfil(&token).await?;
-    if perfil.id != config.perfil.id {
-        return Err("A conta do servidor mudou. Conecte novamente".into());
+    // Abre com a conta salva mesmo sem servidor (como os clientes de sincronização): o perfil só é
+    // atualizado se o servidor responder logo. Sessão recusada (401/403) ou conta trocada ainda bloqueiam.
+    match tokio::time::timeout(std::time::Duration::from_secs(8), servidor.perfil(&token)).await {
+        Ok(Ok(perfil)) => {
+            if perfil.id != config.perfil.id {
+                return Err("A conta do servidor mudou. Conecte novamente".into());
+            }
+            config.perfil = perfil;
+        }
+        Ok(Err(e)) if e.contains("HTTP 401") || e.contains("HTTP 403") => return Err(e),
+        _ => {} // offline ou lento: a sincronização tenta de novo sozinha
     }
-    config.perfil = perfil;
     *estado.conexao.lock().map_err(|_| "Estado indisponível")? = Some(Conexao {
         servidor,
         token,
