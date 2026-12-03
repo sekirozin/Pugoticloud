@@ -478,7 +478,7 @@ fn definir_inicio_automatico(ativo: bool) -> Result<bool, String> {
         // Prefere o lançador instalado (~/.local/bin/pugoticloud) ao binário direto.
         let lancador = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/bin/pugoticloud")).filter(|l| l.exists()).unwrap_or(exe);
         if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-        std::fs::write(&p, format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza a pasta do Pugoticloud\nExec=\"{}\" --minimizado\nIcon=folder-cloud\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", lancador.display())).map_err(|e| e.to_string())?;
+        std::fs::write(&p, format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza a pasta do Pugoticloud\nExec=\"{}\" --minimizado\nIcon=pugoticloud\nTerminal=false\nX-GNOME-Autostart-enabled=true\n", lancador.display())).map_err(|e| e.to_string())?;
     } else if p.exists() {
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
     }

@@ -137,12 +137,13 @@ time { flex: none; align-self: flex-start; margin-top: 2px; color: var(--texto-3
 .alternar input:checked { background: var(--roxo); border-color: var(--roxo); }
 .alternar input:checked::after { transform: translateX(16px); background: #fff; }
 .alternar input:disabled { opacity: 0.45; cursor: default; }
-.versao { margin: 18px 4px 0; color: var(--texto-3); font-size: 12px; }
+.versao { display: flex; align-items: center; gap: 8px; margin: 18px 4px 0; color: var(--texto-3); font-size: 12px; }
+.versao img { width: 20px; height: 20px; }
 
 /* ---------- conectar ---------- */
 .boas-vindas { flex: 1; overflow-y: auto; display: flex; flex-direction: column; justify-content: center; padding: 28px 30px; }
 .marca { display: flex; align-items: center; gap: 9px; margin-bottom: 26px; font-size: 18px; font-weight: 700; }
-.logo { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--roxo); color: #fff; font-size: 16px; }
+.logo { width: 38px; height: 38px; flex: none; filter: drop-shadow(0 4px 10px #5b21b655); }
 .boas-vindas h1 { margin: 0 0 8px; font-size: 21px; line-height: 1.25; }
 .boas-vindas > p { margin: 0 0 22px; color: var(--texto-2); line-height: 1.5; }
 .boas-vindas form { display: flex; flex-direction: column; gap: 8px; }
@@ -183,4 +184,4 @@ fieldset { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 
 .sep { margin: 0 5px; color: var(--texto-3); }
 .detalhe.longo { font-size: 12px; line-height: 1.4; }
 .abrindo { flex: 1; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; color: var(--texto-3); }
-.abrindo .logo { width: 46px; height: 46px; font-size: 20px; animation: pulsar 1.6s ease-in-out infinite; }
+.abrindo .logo { width: 64px; height: 64px; animation: pulsar 1.6s ease-in-out infinite; }

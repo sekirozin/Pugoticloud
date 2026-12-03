@@ -7,6 +7,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { DEMO_CONFIG, demoSync } from './demo';
   import type { Config, Evento, Login, Pasta, Sync } from './tipos';
+  import logo from './assets/logo.svg';
 
   const nativo = isTauri();
   const demo = !nativo && new URLSearchParams(location.search).has('demo');
@@ -232,11 +233,11 @@
   {#if !nativo && !demo}<div class="faixa">Prévia da interface. Abra o aplicativo desktop para conectar uma conta (ou use ?demo).</div>{/if}
 
   {#if tela === 'iniciando'}
-    <section class="abrindo" aria-busy="true"><span class="logo">p.</span><span>Abrindo o Pugoticloud…</span></section>
+    <section class="abrindo" aria-busy="true"><img class="logo" src={logo} alt="" /><span>Abrindo o Pugoticloud…</span></section>
 
   {:else if tela === 'conectar'}
     <section class="boas-vindas">
-      <div class="marca"><span class="logo">p.</span><span>pugoticloud</span></div>
+      <div class="marca"><img class="logo" src={logo} alt="" /><span>pugoticloud</span></div>
       <h1>Seus arquivos, neste computador</h1>
       <p>Conecte sua conta para manter uma pasta deste computador sincronizada com o Pugoticloud.</p>
       <form onsubmit={(e) => { e.preventDefault(); conectar(); }}>
@@ -382,7 +383,7 @@
           <input type="checkbox" role="switch" checked={!!autostart} disabled={autostart === null || ocupado} onchange={alternarAutostart} />
         </label>
       </div>
-      <p class="versao">Pugoticloud para desktop · versão 0.5</p>
+      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão 0.5</p>
     </section>
   {/if}
 </div>
