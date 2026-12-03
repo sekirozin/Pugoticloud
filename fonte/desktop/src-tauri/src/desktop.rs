@@ -834,6 +834,10 @@ async fn salvar_selecao(
 }
 
 pub fn run() {
+    // Antes de tudo (inclusive da checagem de instância única, que encerra este processo se o app já estiver
+    // aberto): o AppImage se instala no menu mesmo quando outra cópia está rodando na bandeja.
+    #[cfg(target_os = "linux")]
+    integrar_appimage();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| mostrar(app)))
         .plugin(tauri_plugin_deep_link::init())
@@ -841,8 +845,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            #[cfg(target_os = "linux")]
-            std::thread::spawn(integrar_appimage);
             #[cfg(target_os = "linux")]
             let tem_bandeja = bandeja_sni::iniciar(app.handle()) || bandeja_tauri(app).is_ok();
             #[cfg(not(target_os = "linux"))]
