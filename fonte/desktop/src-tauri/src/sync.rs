@@ -475,7 +475,10 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
     #[test] fn nomes_locais_problematicos_nao_param_a_varredura(){
         let dir=tempfile::tempdir().unwrap();let m=motor_teste(dir.path());let r=dir.path().join("arquivos");
         fs::write(r.join("ok.txt"),"1").unwrap();fs::write(r.join(" espaco"),"2").unwrap();fs::write(r.join("Caixa.txt"),"3").unwrap();fs::write(r.join("caixa.TXT"),"4").unwrap();
-        let (l,ign)=m.varrer().unwrap();assert!(l.contains_key("ok.txt"));assert!(ign.contains(" espaco"));assert_eq!(l.keys().filter(|k|k.to_lowercase()=="caixa.txt").count(),1);assert!(ign.iter().any(|k|k.to_lowercase()=="caixa.txt"));
+        // Windows/macOS não diferenciam maiúsculas: o segundo arquivo sobrescreve o primeiro e só um existe.
+        let diferencia=fs::read_dir(&r).unwrap().filter(|e|e.as_ref().unwrap().file_name().to_string_lossy().to_lowercase()=="caixa.txt").count()==2;
+        let (l,ign)=m.varrer().unwrap();assert!(l.contains_key("ok.txt"));assert!(ign.contains(" espaco"));assert_eq!(l.keys().filter(|k|k.to_lowercase()=="caixa.txt").count(),1);
+        assert_eq!(ign.iter().any(|k|k.to_lowercase()=="caixa.txt"),diferencia);
     }
     #[test] fn caminhos_remotos_toleram_nomes_orfaos_e_maiusculas(){
         let dir=tempfile::tempdir().unwrap();let m=motor_teste(dir.path());
