@@ -91,7 +91,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cat > notas.md <<'FIM'
-          ## Pugoticloud para Android
+          ## Pugoticloud para Android (Beta)
 
           Baixe o arquivo `.apk` no celular e abra. Na primeira vez o Android pede para permitir
           "instalar apps desta fonte" (navegador ou gerenciador de arquivos) — permita e volte.
@@ -100,5 +100,11 @@ jobs:
           ver, editar, compartilhar e baixar (os downloads vão para a pasta Downloads).
           Requer Android 6 ou mais novo.
           FIM
-          gh release create "$TAG" pacotes/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Pugoticloud Android ${TAG#android-v}" --notes-file notas.md
+          titulo="Pugoticloud Android ${TAG#android-v} (Beta)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" pacotes/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --title "$titulo" --notes-file notas.md
+          else
+            gh release create "$TAG" pacotes/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --title "$titulo" --notes-file notas.md
+          fi

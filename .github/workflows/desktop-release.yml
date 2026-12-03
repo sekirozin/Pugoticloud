@@ -139,7 +139,9 @@ jobs:
         run: |
           find pacotes -type f
           cat > notas.md <<'FIM'
-          ## Pugoticloud para desktop
+          ## Pugoticloud para desktop (Beta)
+
+          Compilado de ${{ github.sha }}.
 
           **Windows 10/11:** baixe o arquivo `.exe` e execute. Instala só para o seu usuário (não pede administrador).
           O instalador não é assinado: se o Windows mostrar "O Windows protegeu o computador", clique em
@@ -149,5 +151,12 @@ jobs:
           FIM
           # Os artefatos chegam em subpastas (appimage/, deb/, nsis/): anexa só os arquivos.
           mapfile -t arquivos < <(find pacotes -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \))
-          gh release create "$TAG" "${arquivos[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Pugoticloud Desktop ${TAG#desktop-v}" --notes-file notas.md
+          # Fase beta: Release marcado como pré-lançamento; se já existir, só troca os arquivos e as notas.
+          titulo="Pugoticloud Desktop ${TAG#desktop-v} (Beta)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${arquivos[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --title "$titulo" --notes-file notas.md
+          else
+            gh release create "$TAG" "${arquivos[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --title "$titulo" --notes-file notas.md
+          fi
