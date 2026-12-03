@@ -436,8 +436,15 @@ fn abrir_local(caminho: Option<String>, app: AppHandle, estado: State<'_, Estado
     let Some(rel) = caminho.filter(|c| !c.is_empty()) else {
         return app.opener().open_path(raiz.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
     };
-    let mut alvo = crate::sync::caminho_seguro(&raiz, &rel)?;
-    if alvo.exists() {
+    // Nome que o PC não aceita (item ignorado): abre a pasta mais próxima que é válida.
+    let (mut rel, mut encurtado) = (rel, false);
+    let mut alvo = loop {
+        match crate::sync::caminho_seguro(&raiz, &rel) {
+            Ok(a) => break a,
+            Err(_) => { encurtado = true; match rel.rfind('/') { Some(i) => rel.truncate(i), None => break raiz.clone() } }
+        }
+    };
+    if alvo.exists() && !encurtado {
         return app.opener().reveal_item_in_dir(&alvo).map_err(|e| e.to_string());
     }
     while !alvo.exists() && alvo.pop() && alvo.starts_with(&raiz) {}
