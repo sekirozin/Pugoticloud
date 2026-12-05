@@ -1,3 +1,4 @@
+use crate::atualizacao::{self, InfoAtualizacao};
 use crate::servidor::{Autorizacao, Consulta, Perfil, Servidor};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,41 @@ struct Estado {
     pausa: Arc<AtomicBool>,
     gatilho: Mutex<Option<mpsc::Sender<()>>>,
     bandeja: AtomicBool,
+    atualizacao_pendente: Mutex<Option<PathBuf>>,
+}
+
+fn pasta_atualizacoes(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|_| "Pasta de cache indisponível")?
+        .join("atualizacoes");
+    std::fs::create_dir_all(&dir).map_err(|_| "Não foi possível preparar pasta de atualizações")?;
+    Ok(dir)
+}
+
+fn aplicar_pendente_ao_sair(app: &AppHandle) {
+    let arquivo = app
+        .state::<Estado>()
+        .atualizacao_pendente
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take());
+    let Some(arquivo) = arquivo else { return };
+    #[cfg(target_os = "linux")]
+    if let Some(destino) = atualizacao::alvo_substituicao_linux() {
+        let _ = atualizacao::aplicar_em_disco(&arquivo, &destino);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new(&arquivo).spawn();
+    }
+}
+
+fn encerrar_app(app: &AppHandle) {
+    aplicar_pendente_ao_sair(app);
+    app.exit(0);
 }
 
 /// Acorda o laço de sincronização, criando a thread na primeira chamada.
@@ -269,7 +305,7 @@ fn bandeja_tauri(app: &tauri::App) -> tauri::Result<()> {
             "mostrar" => mostrar(app),
             "pausar" => alternar_pausa(app),
             "agora" => iniciar_sync(app),
-            "sair" => app.exit(0),
+            "sair" => encerrar_app(app),
             _ => {}
         })
         .build(app)?;
@@ -862,6 +898,95 @@ async fn salvar_selecao(
     Ok(config)
 }
 
+#[tauri::command]
+async fn verificar_atualizacao(
+    app: AppHandle,
+    estado: State<'_, Estado>,
+) -> Result<InfoAtualizacao, String> {
+    let c = conexao(&estado)?;
+    let pasta = pasta_atualizacoes(&app)?;
+    atualizacao::verificar(
+        &atualizacao::origem_loja(),
+        &c.token,
+        atualizacao::versao_atual(),
+        atualizacao::plataforma_atual(),
+        &pasta,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn baixar_atualizacao(
+    app: AppHandle,
+    info: InfoAtualizacao,
+    estado: State<'_, Estado>,
+) -> Result<InfoAtualizacao, String> {
+    let c = conexao(&estado)?;
+    let pasta = pasta_atualizacoes(&app)?;
+    atualizacao::baixar(&atualizacao::origem_loja(), &c.token, &info, &pasta).await
+}
+
+#[tauri::command]
+async fn aplicar_atualizacao(
+    app: AppHandle,
+    arquivo: String,
+    reiniciar: bool,
+    estado: State<'_, Estado>,
+) -> Result<String, String> {
+    let caminho = PathBuf::from(&arquivo);
+    if !caminho.is_file() {
+        return Err("Arquivo de atualização não encontrado. Baixe novamente.".into());
+    }
+    if !reiniciar {
+        if let Ok(mut pend) = estado.atualizacao_pendente.lock() {
+            *pend = Some(caminho);
+        }
+        return Ok("Atualização agendada: será aplicada automaticamente ao fechar o Pugoticloud.".into());
+    }
+
+    // Pausa novos ciclos e aguarda a sincronização em andamento encerrar sem corromper envios.
+    let estava_pausado = estado.pausa.swap(true, Ordering::SeqCst);
+    let mut livre = false;
+    for _ in 0..60 {
+        let ocupado = estado
+            .painel
+            .lock()
+            .map(|p| matches!(p.fase.as_str(), "sincronizando" | "enviando" | "baixando" | "preparando"))
+            .unwrap_or(false);
+        if !ocupado {
+            livre = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    if !livre {
+        estado.pausa.store(estava_pausado, Ordering::SeqCst);
+        return Err("Há uma sincronização em andamento. Aguarde terminar ou escolha 'Aplicar ao fechar'.".into());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let destino = atualizacao::alvo_substituicao_linux()
+            .ok_or("Não foi possível localizar o executável atual para atualização automática")?;
+        atualizacao::aplicar_em_disco(&caminho, &destino)?;
+        let _ = std::process::Command::new(&destino).spawn();
+        app.exit(0);
+        return Ok("Atualizando e reiniciando…".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new(&caminho)
+            .spawn()
+            .map_err(|_| "Não foi possível abrir o instalador")?;
+        app.exit(0);
+        return Ok("Abrindo instalador…".into());
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Err("Atualização automática ainda não disponível nesta plataforma".into())
+    }
+}
+
 pub fn run() {
     // Antes de tudo (inclusive da checagem de instância única, que encerra este processo se o app já estiver
     // aberto): o AppImage se instala no menu mesmo quando outra cópia está rodando na bandeja.
@@ -914,7 +1039,10 @@ pub fn run() {
             abrir_local,
             abrir_web,
             inicio_automatico,
-            definir_inicio_automatico
+            definir_inicio_automatico,
+            verificar_atualizacao,
+            baixar_atualizacao,
+            aplicar_atualizacao
         ])
         .run(tauri::generate_context!())
         .expect("Não foi possível iniciar o Pugoticloud");

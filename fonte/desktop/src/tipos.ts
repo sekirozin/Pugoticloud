@@ -13,3 +13,16 @@ export type Sync = {
   /** Mesmo resumo da bandeja. */
   icone: string; titulo: string; detalhe: string;
 };
+export type InfoAtualizacao = {
+  versaoAtual: string;
+  disponivel: boolean;
+  versao: string | null;
+  rotulo: string | null;
+  notas: string | null;
+  arquivo: string | null;
+  tamanho: number;
+  sha256: string | null;
+  downloadUrl: string | null;
+  baixadoEm: string | null;
+  pronto: boolean;
+};

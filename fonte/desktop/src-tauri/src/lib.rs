@@ -1,3 +1,4 @@
+pub mod atualizacao;
 #[cfg(feature = "desktop")]
 mod desktop;
 pub mod servidor;

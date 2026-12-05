@@ -6,7 +6,7 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { open } from '@tauri-apps/plugin-dialog';
   import { DEMO_CONFIG, demoSync } from './demo';
-  import type { Config, Evento, Login, Pasta, Sync } from './tipos';
+  import type { Config, Evento, InfoAtualizacao, Login, Pasta, Sync } from './tipos';
   import logo from './assets/logo.svg';
 
   const nativo = isTauri();
@@ -33,6 +33,12 @@
   let editando = $state(false);
   let autostart = $state<boolean | null>(null);
   let sync = $state<Sync | null>(null);
+  let atualizacao = $state<InfoAtualizacao | null>(null);
+  let atualizacaoAdiada = $state(false);
+  let verificandoUpd = $state(false);
+  let baixandoUpd = $state(false);
+  let aplicandoUpd = $state(false);
+  let agendadaAoFechar = $state(false);
   let agora = $state(Date.now());
   let timer: ReturnType<typeof setTimeout> | undefined;
   let geracao = 0;
@@ -139,6 +145,56 @@
     if (!nativo || autostart === null) return;
     await executar(async () => { autostart = await invoke<boolean>('definir_inicio_automatico', { ativo: !autostart }); });
   }
+
+  // ---------- atualizações (não-intrusivas, via Pugotistore) ----------
+  async function verificarAtualizacao(silencioso = false) {
+    if (!nativo || verificandoUpd) return;
+    verificandoUpd = true;
+    if (!silencioso) { erro = ''; aviso = ''; }
+    try {
+      const info = await invoke<InfoAtualizacao>('verificar_atualizacao');
+      atualizacao = info;
+      if (!silencioso) {
+        if (info.disponivel) { atualizacaoAdiada = false; }
+        else { aviso = `Você já está na versão mais recente (${info.versaoAtual}).`; }
+      }
+    } catch (e) {
+      if (!silencioso) erro = mensagem(e);
+    } finally {
+      verificandoUpd = false;
+    }
+  }
+  async function baixarAtualizacao() {
+    if (!nativo || !atualizacao || baixandoUpd) return;
+    baixandoUpd = true; erro = ''; aviso = '';
+    try {
+      atualizacao = await invoke<InfoAtualizacao>('baixar_atualizacao', { info: atualizacao });
+      aviso = 'Atualização baixada e verificada (SHA-256). Escolha quando aplicar.';
+    } catch (e) {
+      erro = mensagem(e);
+    } finally {
+      baixandoUpd = false;
+    }
+  }
+  async function aplicarAtualizacao(reiniciar: boolean) {
+    if (!nativo || !atualizacao?.baixadoEm || aplicandoUpd) return;
+    aplicandoUpd = true; erro = ''; aviso = '';
+    try {
+      const msg = await invoke<string>('aplicar_atualizacao', { arquivo: atualizacao.baixadoEm, reiniciar });
+      if (!reiniciar) { agendadaAoFechar = true; atualizacaoAdiada = true; }
+      aviso = msg;
+    } catch (e) {
+      erro = mensagem(e);
+    } finally {
+      aplicandoUpd = false;
+    }
+  }
+  $effect(() => {
+    if (!nativo || tela !== 'painel' || !config) return;
+    const t0 = setTimeout(() => { void verificarAtualizacao(true); }, 5000);
+    const t6h = setInterval(() => { void verificarAtualizacao(true); }, 6 * 3600 * 1000);
+    return () => { clearTimeout(t0); clearInterval(t6h); };
+  });
 
   // ---------- ícone de estado (o mesmo desenho da bandeja) ----------
   const icones = new Map<string, string>();
@@ -322,6 +378,26 @@
       </div>
     </header>
 
+    {#if atualizacao?.disponivel && !atualizacaoAdiada}
+      <div class="faixa atualizacao" role="status">
+        <div class="upd-texto">
+          <strong>{atualizacao.pronto ? `Atualização pronta (${atualizacao.rotulo || atualizacao.versao})` : `Nova versão disponível (${atualizacao.rotulo || atualizacao.versao})`}</strong>
+          {#if atualizacao.notas}<small>{atualizacao.notas}</small>{/if}
+        </div>
+        <div class="upd-acoes">
+          {#if baixandoUpd}
+            <span class="upd-status">Baixando…</span>
+          {:else if atualizacao.pronto}
+            <button class="botao pequeno primario" onclick={() => aplicarAtualizacao(true)} disabled={aplicandoUpd}>Reiniciar agora</button>
+            <button class="botao pequeno" onclick={() => aplicarAtualizacao(false)} disabled={aplicandoUpd}>Ao fechar</button>
+          {:else}
+            <button class="botao pequeno primario" onclick={baixarAtualizacao}>Baixar</button>
+            <button class="botao pequeno" onclick={() => (atualizacaoAdiada = true)}>Mais tarde</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+
     <section class="estado" class:erro={sync?.icone === 'erro'} class:offline={sync?.icone === 'offline'}>
       {#if iconeUrl}<img class="icone-estado" src={iconeUrl} alt="" />{:else}<span class="icone-estado reserva" class:girando={ativo}></span>{/if}
       <div class="texto-estado">
@@ -396,8 +472,21 @@
           <div><span>Iniciar com o sistema</span><small>{autostart === null ? 'Ainda não disponível neste sistema' : 'Abre minimizado na área de notificações'}</small></div>
           <input type="checkbox" role="switch" checked={!!autostart} disabled={autostart === null || ocupado} onchange={alternarAutostart} />
         </label>
+        <div class="item-config">
+          <div>
+            <span>Atualizações</span>
+            <small>{agendadaAoFechar ? 'Nova versão pronta: será aplicada ao fechar o app' : atualizacao?.disponivel ? `Versão ${atualizacao.rotulo || atualizacao.versao} disponível` : `Versão atual: ${atualizacao?.versaoAtual ?? '0.5.0'}`}</small>
+          </div>
+          {#if atualizacao?.disponivel && atualizacao.pronto}
+            <button class="botao pequeno primario" onclick={() => aplicarAtualizacao(true)} disabled={aplicandoUpd}>Reiniciar</button>
+          {:else if atualizacao?.disponivel}
+            <button class="botao pequeno primario" onclick={baixarAtualizacao} disabled={baixandoUpd}>{baixandoUpd ? 'Baixando…' : 'Baixar'}</button>
+          {:else}
+            <button class="botao pequeno" onclick={() => verificarAtualizacao(false)} disabled={!nativo || verificandoUpd}>{verificandoUpd ? 'Verificando…' : 'Verificar'}</button>
+          {/if}
+        </div>
       </div>
-      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão beta</p>
+      <p class="versao"><img src={logo} alt="" />Pugoticloud para desktop · versão {atualizacao?.versaoAtual ?? '0.5.0'}</p>
     </section>
   {/if}
 </div>
