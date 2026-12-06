@@ -90,7 +90,7 @@
 
   $effect(() => {
     const n = det?.no.id === app.eu?.raizId ? 'Meus arquivos' : det?.no.nome;
-    document.title = n ? `${n} – Cloud` : 'Cloud';
+    document.title = n ? `${n} – CLOUD` : 'CLOUD';
   });
 
   function abrir(no: No) {

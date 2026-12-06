@@ -28,7 +28,7 @@
       } catch (e) { if (n === pedido) erro = mensagemErro(e); }
     });
   });
-  $effect(() => { document.title = `Busca: ${q} – Cloud`; });
+  $effect(() => { document.title = `Busca: ${q} – CLOUD`; });
 
   function abrir(no: No) {
     if (no.tipo === 'pasta') navegar({ tela: 'pasta', id: no.id });
