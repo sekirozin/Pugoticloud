@@ -701,3 +701,12 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 /* Diálogos do sistema (confirmar/perguntar) e menus por cima de qualquer janela: editores, leitores, prévia. */
 .fundo-modal.dialogo-sistema { z-index: 95; }
 .menu { z-index: 96; }
+
+/* Identidade visual PugotiLab: fontes oficiais e ícone sólido colorido */
+@font-face { font-family: "Pugotilab Inter"; src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Pugotilab Space Grotesk"; src: url("/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Pugotilab JetBrains Mono"; src: url("/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap; }
+body { font-family: "Pugotilab Inter", Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+h1, h2, h3, .marca-app { font-family: "Pugotilab Space Grotesk", "Space Grotesk", "Pugotilab Inter", sans-serif; }
+code, pre, kbd { font-family: "Pugotilab JetBrains Mono", "JetBrains Mono", ui-monospace, monospace; }
+.marca-app img { object-fit: contain; border-radius: 0; background: transparent; }

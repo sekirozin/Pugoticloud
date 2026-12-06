@@ -113,7 +113,7 @@
 
 <div class="publico">
   <header class="topo-pub">
-    <img src="/icone.svg" alt="" />
+    <img src="/icone.svg?v=pugoti-solid-20261206" alt="" />
     <strong>Pugoticloud</strong>
     <span class="suave">· arquivo compartilhado por link</span>
   </header>

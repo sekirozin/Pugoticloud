@@ -64,7 +64,7 @@
 <div class="layout" class:menu-expandido={menuAberto}>
   <header class="topo">
     <button class="icone menu-lateral-gatilho" title={menuAberto ? 'Recolher menu' : 'Expandir menu'} aria-label="Menu" aria-controls="menu-lateral" aria-expanded={menuAberto} onclick={() => (menuAberto = !menuAberto)}><Icone nome="menu" /></button>
-    <a class="marca-app" href="/"><img src="/icone.svg" alt="" /><span>Pugoticloud</span></a>
+    <a class="marca-app" href="/"><img src="/icone.svg?v=pugoti-solid-20261206" alt="" /><span>Pugoticloud</span></a>
     {#if !app.online}<span class="offline" title="Sem conexão em tempo real">offline</span>{/if}
     <div class="acoes-topo">
       <BuscaGlobal />
