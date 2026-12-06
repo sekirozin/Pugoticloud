@@ -709,6 +709,6 @@ svg.ic.ic-pasta { color: var(--c-pasta); fill: currentColor; fill-opacity: 0.18;
 body { font-family: "Pugotilab Inter", Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
 h1, h2, h3, .marca-app { font-family: "Pugotilab Space Grotesk", "Space Grotesk", "Pugotilab Inter", sans-serif; }
 code, pre, kbd { font-family: "Pugotilab JetBrains Mono", "JetBrains Mono", ui-monospace, monospace; }
-.topo .marca-app { gap: 8px !important; font-size: 20px !important; font-weight: 700 !important; letter-spacing: -0.025em !important; line-height: 1 !important; }
+.topo .marca-app { gap: 6px !important; font-size: 20px !important; font-weight: 700 !important; letter-spacing: -0.025em !important; line-height: 1 !important; }
 .topo .marca-app img { width: 42px !important; height: 42px !important; flex: 0 0 42px !important; object-fit: contain !important; border-radius: 0 !important; background: transparent !important; }
 .marca-app img { object-fit: contain; border-radius: 0; background: transparent; }

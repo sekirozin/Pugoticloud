@@ -20,7 +20,7 @@
 
 <main class="login">
   <div class="cartao">
-    <div class="marca-app"><img src="/icone.svg?v=pugoti-solid-20261206" alt="" /><span>Cloud</span></div>
+    <div class="marca-app"><img src="/icone.svg?v=pugoti-solid-20261206d" alt="" /><span>Cloud</span></div>
     {#if !app.config}
       <p class="erro-texto">Não foi possível falar com o servidor. Recarregue a página.</p>
     {:else}
