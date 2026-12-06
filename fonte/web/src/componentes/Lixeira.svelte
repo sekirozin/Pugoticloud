@@ -19,7 +19,7 @@
       try { itens = (await Api.lixeira()).itens; erro = null; } catch (e) { erro = mensagemErro(e); }
     });
   });
-  $effect(() => { document.title = 'Lixeira – Pugoticloud'; });
+  $effect(() => { document.title = 'Lixeira – Cloud'; });
 
   $effect(() => {
     const ids = new Set((itens ?? []).map((i) => i.id));

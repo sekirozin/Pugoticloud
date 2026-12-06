@@ -2,7 +2,7 @@
   import Icone from '../Icone.svelte';
   import { aparencia, modos, paletas, escolherModo, escolherPaleta } from '../aparencia.svelte.ts';
   import { ui, alternarVisao, type Visao } from '../ui.svelte.ts';
-  $effect(() => { document.title = 'Aparência – Configurações – Pugoticloud'; });
+  $effect(() => { document.title = 'Aparência – Configurações – Cloud'; });
   function mudar(visao: Visao) { if (ui.visao !== visao) alternarVisao(); }
 </script>
 

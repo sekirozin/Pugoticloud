@@ -17,7 +17,7 @@
       try { itens = (await Api.compartilhados()).itens; erro = null; } catch (e) { erro = mensagemErro(e); }
     });
   });
-  $effect(() => { document.title = 'Compartilhados comigo – Pugoticloud'; });
+  $effect(() => { document.title = 'Compartilhados comigo – Cloud'; });
 
   const dados = (no: No) => itens?.find((i) => i.id === no.id);
   function abrir(no: No) {

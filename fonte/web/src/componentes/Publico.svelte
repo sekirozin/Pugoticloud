@@ -54,7 +54,7 @@
     untrack(() => { sel = []; void carregar(); });
   });
   $effect(() => {
-    document.title = dados ? `${dados.raiz.nome} – Pugoticloud` : 'Pugoticloud';
+    document.title = dados ? `${dados.raiz.nome} – Cloud` : 'Cloud';
   });
 
   function entrar(e: Event) {
@@ -114,7 +114,7 @@
 <div class="publico">
   <header class="topo-pub">
     <img src="/icone.svg?v=pugoti-solid-20261206" alt="" />
-    <strong>Pugoticloud</strong>
+    <strong>Cloud</strong>
     <span class="suave">· arquivo compartilhado por link</span>
   </header>
 

@@ -13,7 +13,7 @@
     try { lista = (await Api.dispositivos()).dispositivos; erro = null; } catch (e) { erro = mensagemErro(e); }
   }
   $effect(() => { void app.versao; untrack(carregar); });
-  $effect(() => { document.title = 'Dispositivos – Pugoticloud'; });
+  $effect(() => { document.title = 'Dispositivos – Cloud'; });
 
   const agora = Date.now();
   const situacao = (d: Dispositivo) =>
