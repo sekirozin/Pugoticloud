@@ -73,7 +73,7 @@ jobs:
         run: npx tauri build --bundles ${{ matrix.bundles }}
 
       # Fase beta: nomes sem número de versão (o mesmo link sempre baixa a mais recente).
-      - name: Nomes da versão beta e binário para Flatpak
+      - name: Nomes da versão beta
         shell: bash
         working-directory: fonte/desktop/src-tauri/target/release/bundle
         run: |
@@ -81,15 +81,21 @@ jobs:
           for f in appimage/*.AppImage; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_amd64.AppImage"; fi; done
           for f in deb/*.deb; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_amd64.deb"; fi; done
           for f in nsis/*.exe; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_x64-setup.exe"; fi; done
-          if [ -f "../pugoticloud-desktop" ]; then
-            mkdir -p "$GITHUB_WORKSPACE/flatpak-input/extra-libs"
-            cp "../pugoticloud-desktop" "$GITHUB_WORKSPACE/flatpak-input/pugoticloud-desktop"
-            # Copia bibliotecas de tray/appindicator que podem não existir no org.gnome.Platform
-            ldd "../pugoticloud-desktop" | awk '/=> \//{print $3}' | grep -E 'ayatana|appindicator|dbusmenu' | while read -r lib; do
-              [ -f "$lib" ] && cp -L "$lib" "$GITHUB_WORKSPACE/flatpak-input/extra-libs/" || true
-            done
-          fi
           ls -la "$GITHUB_WORKSPACE/saida"
+
+      - name: Preparar binário e libs extras para Flatpak (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: fonte/desktop/src-tauri/target/release
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/flatpak-input/extra-libs"
+          cp "pugoticloud-desktop" "$GITHUB_WORKSPACE/flatpak-input/pugoticloud-desktop"
+          # Copia bibliotecas de tray/appindicator que podem não existir no org.gnome.Platform
+          mapfile -t extra_libs < <(ldd "pugoticloud-desktop" | awk '/=> \//{print $3}' | grep -E 'ayatana|appindicator|dbusmenu' || true)
+          for lib in "${extra_libs[@]}"; do
+            [ -f "$lib" ] && cp -L "$lib" "$GITHUB_WORKSPACE/flatpak-input/extra-libs/" || true
+          done
+          ls -la "$GITHUB_WORKSPACE/flatpak-input" "$GITHUB_WORKSPACE/flatpak-input/extra-libs"
 
       - uses: actions/upload-artifact@v4
         with:
