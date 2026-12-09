@@ -6,6 +6,7 @@ export const paletas = [
   // Temas completos (09/12/2026): fundo, texto e destaque próprios; fixam o modo.
   { id: 'amendoa', nome: 'Amêndoa', modo: 'claro' }, { id: 'grafite', nome: 'Grafite', modo: 'escuro' },
   { id: 'pedra', nome: 'Pedra', modo: 'claro' }, { id: 'grafitedeep', nome: 'Grafitedeep', modo: 'escuro' },
+  { id: 'blackdeep', nome: 'Blackdeep', modo: 'escuro' },
 ] as const;
 /** Modo fixo do tema completo escolhido (ou undefined para as cores de destaque). */
 export function modoFixo(id: string): 'claro' | 'escuro' | undefined {
