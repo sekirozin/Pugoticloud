@@ -21,6 +21,8 @@ function aplicar() {
   document.documentElement.dataset.pugotiTema = modoFixo(aparencia.paleta) ?? (aparencia.modo === 'sistema'
     ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro') : aparencia.modo);
   document.documentElement.dataset.pugotiPaleta = aparencia.paleta;
+  // Marca de tema completo (regra universal: os menus usam html[data-pugoti-completo]).
+  if (modoFixo(aparencia.paleta)) document.documentElement.dataset.pugotiCompleto = ""; else delete document.documentElement.dataset.pugotiCompleto;
 }
 export function escolherModo(modo: Modo) {
   aparencia.modo = modo;
