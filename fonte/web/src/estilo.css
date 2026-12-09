@@ -712,3 +712,6 @@ code, pre, kbd { font-family: "Pugotilab JetBrains Mono", "JetBrains Mono", ui-m
 .topo .marca-app { gap: 6px !important; font-size: 20px !important; font-weight: 700 !important; letter-spacing: 0.02em !important; text-transform: uppercase !important; line-height: 1 !important; }
 .topo .marca-app img { width: 42px !important; height: 42px !important; flex: 0 0 42px !important; object-fit: contain !important; border-radius: 0 !important; background: transparent !important; }
 .marca-app img { object-fit: contain; border-radius: 0; background: transparent; }
+
+/* PQA-570 cloud: cores neutras fixas → tokens do tema, só em tema completo (gerado por normalizar-css.mjs; REGRA-TEMAS.md). */
+html[data-pugoti-completo] .toast{background-color:var(--pt-painel-2)}
