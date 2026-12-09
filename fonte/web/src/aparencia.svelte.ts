@@ -3,10 +3,13 @@ export const paletas = [
   { id: 'lima', nome: 'Lima' }, { id: 'laranja', nome: 'Laranja' },
   { id: 'brasa', nome: 'Brasa' }, { id: 'neon', nome: 'Neon' },
   { id: 'volt', nome: 'Volt' }, { id: 'selva', nome: 'Selva' }, { id: 'ouro', nome: 'Ouro' },
-  // Temas completos (09/12/2026): fundo, texto e destaque próprios; fixam o modo.
-  { id: 'amendoa', nome: 'Amêndoa', modo: 'claro' }, { id: 'grafite', nome: 'Grafite', modo: 'escuro' },
-  { id: 'pedra', nome: 'Pedra', modo: 'claro' }, { id: 'grafitedeep', nome: 'Grafitedeep', modo: 'escuro' },
-  { id: 'blackdeep', nome: 'Blackdeep', modo: 'escuro' },
+  // Temas completos (09/12/2026): fundo, texto e destaque próprios; fixam o modo. Nomes de criaturas mitológicas gregas;
+  // os IDs antigos ficam (já estão salvos nas contas).
+  { id: 'amendoa', nome: 'Cila', modo: 'claro' }, { id: 'grafite', nome: 'Medusa', modo: 'escuro' },
+  { id: 'pedra', nome: 'Caríbdis', modo: 'claro' }, { id: 'grafitedeep', nome: 'Kraken', modo: 'escuro' },
+  { id: 'blackdeep', nome: 'Quimera', modo: 'escuro' }, { id: 'cerbero', nome: 'Cérbero', modo: 'escuro' },
+  { id: 'hidra', nome: 'Hidra', modo: 'escuro' }, { id: 'minotauro', nome: 'Minotauro', modo: 'escuro' },
+  { id: 'tifao', nome: 'Tifão', modo: 'escuro' },
 ] as const;
 /** Modo fixo do tema completo escolhido (ou undefined para as cores de destaque). */
 export function modoFixo(id: string): 'claro' | 'escuro' | undefined {
