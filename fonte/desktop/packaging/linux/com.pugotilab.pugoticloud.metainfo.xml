@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.pugotilab.pugoticloud</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://pugotilab.com/store</project_license>
+  <name>Pugoticloud</name>
+  <summary>Sincronize pastas do seu computador com o Pugoticloud</summary>
+  <description>
+    <p>
+      Cliente desktop oficial do Pugoticloud para manter pastas escolhidas do computador
+      sincronizadas em duas vias com a sua nuvem pessoal no PugotiLab.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.pugotilab.pugoticloud.desktop</launchable>
+  <url type="homepage">https://pugotilab.com/store</url>
+  <developer id="com.pugotilab">
+    <name>PugotiLab</name>
+  </developer>
+  <releases>
+    <release version="0.5.0" date="2026-12-09"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -11,6 +11,11 @@ on:
         description: 'Tag do Release (ex.: desktop-beta)'
         default: desktop-beta
         required: true
+      publish_release:
+        description: 'Publicar no GitHub Release após validar todos os pacotes'
+        default: false
+        type: boolean
+        required: false
 
 permissions:
   contents: read
@@ -68,7 +73,7 @@ jobs:
         run: npx tauri build --bundles ${{ matrix.bundles }}
 
       # Fase beta: nomes sem número de versão (o mesmo link sempre baixa a mais recente).
-      - name: Nomes da versão beta
+      - name: Nomes da versão beta e binário para Flatpak
         shell: bash
         working-directory: fonte/desktop/src-tauri/target/release/bundle
         run: |
@@ -76,6 +81,14 @@ jobs:
           for f in appimage/*.AppImage; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_amd64.AppImage"; fi; done
           for f in deb/*.deb; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_amd64.deb"; fi; done
           for f in nsis/*.exe; do if [ -f "$f" ]; then cp "$f" "$GITHUB_WORKSPACE/saida/Pugoticloud_Beta_x64-setup.exe"; fi; done
+          if [ -f "../pugoticloud-desktop" ]; then
+            mkdir -p "$GITHUB_WORKSPACE/flatpak-input/extra-libs"
+            cp "../pugoticloud-desktop" "$GITHUB_WORKSPACE/flatpak-input/pugoticloud-desktop"
+            # Copia bibliotecas de tray/appindicator que podem não existir no org.gnome.Platform
+            ldd "../pugoticloud-desktop" | awk '/=> \//{print $3}' | grep -E 'ayatana|appindicator|dbusmenu' | while read -r lib; do
+              [ -f "$lib" ] && cp -L "$lib" "$GITHUB_WORKSPACE/flatpak-input/extra-libs/" || true
+            done
+          fi
           ls -la "$GITHUB_WORKSPACE/saida"
 
       - uses: actions/upload-artifact@v4
@@ -84,6 +97,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: saida/*
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: pugoticloud-desktop-flatpak-input
+          if-no-files-found: error
+          retention-days: 7
+          path: flatpak-input
+
+  flatpak:
+    name: Construir Flatpak (Pugoticloud)
+    needs: compilar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pugoticloud-desktop-flatpak-input
+          path: flatpak-input
+
+      - name: Instalar flatpak e flatpak-builder
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y flatpak flatpak-builder desktop-file-utils appstream
+
+      - name: Validar metadados e gerar .flatpak
+        run: |
+          desktop-file-validate fonte/desktop/packaging/linux/com.pugotilab.pugoticloud.desktop
+          appstreamcli validate --no-net fonte/desktop/packaging/linux/com.pugotilab.pugoticloud.metainfo.xml
+          chmod +x fonte/desktop/packaging/linux/build-flatpak.sh fonte/desktop/src-tauri/../packaging/linux/build-flatpak.sh 2>/dev/null || chmod +x fonte/desktop/packaging/linux/build-flatpak.sh
+          fonte/desktop/packaging/linux/build-flatpak.sh "$PWD/flatpak-input/pugoticloud-desktop" "$PWD/flatpak-input/extra-libs" "$PWD/saida-flatpak"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pugoticloud-desktop-Flatpak
+          if-no-files-found: error
+          retention-days: 14
+          path: saida-flatpak/*
 
   # Instala o .exe numa máquina Windows limpa, abre o app e confere se ele continua de pé; guarda um screenshot.
   testar-windows:
@@ -131,7 +186,8 @@ jobs:
           retention-days: 14
 
   publicar:
-    needs: [compilar, testar-windows]
+    needs: [compilar, flatpak, testar-windows]
+    if: startsWith(github.ref, 'refs/tags/desktop-') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -156,10 +212,13 @@ jobs:
           O instalador não é assinado: se o Windows mostrar "O Windows protegeu o computador", clique em
           **Mais informações → Executar assim mesmo**.
 
-          **Linux:** `.AppImage` (qualquer distribuição: dê permissão de execução e abra) ou `.deb` (Debian/Ubuntu).
+          **Linux:** `.AppImage` (qualquer distribuição: dê permissão de execução e abra), `.flatpak` ou `.deb` (Debian/Ubuntu).
           FIM
-          # Os artefatos chegam em subpastas (appimage/, deb/, nsis/): anexa só os arquivos.
-          mapfile -t arquivos < <(find pacotes -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \))
+          # Os artefatos chegam em subpastas (appimage/, deb/, nsis/, flatpak/): anexa os arquivos + SHA256SUMS.txt.
+          rm -rf release-assets && mkdir -p release-assets
+          find pacotes -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.flatpak' \) -exec cp {} release-assets/ \;
+          (cd release-assets && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          mapfile -t arquivos < <(find release-assets -type f | sort)
           # Fase beta: Release marcado como pré-lançamento; se já existir, só troca os arquivos e as notas.
           titulo="Pugoticloud Desktop (Beta)"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

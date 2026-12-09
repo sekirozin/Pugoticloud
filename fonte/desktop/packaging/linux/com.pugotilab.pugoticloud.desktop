@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pugoticloud
+GenericName=Cliente Pugoticloud
+Comment=Sincronize pastas deste computador com sua nuvem no Pugoticloud
+Exec=pugoticloud-desktop %u
+Icon=com.pugotilab.pugoticloud
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+MimeType=x-scheme-handler/pugoticloud;
+StartupWMClass=pugoticloud-desktop
