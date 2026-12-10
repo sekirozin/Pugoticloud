@@ -9,7 +9,8 @@ export const paletas = [
   { id: 'pedra', nome: 'Caríbdis', modo: 'claro' }, { id: 'grafitedeep', nome: 'Kraken', modo: 'escuro' },
   { id: 'blackdeep', nome: 'Quimera', modo: 'escuro' }, { id: 'cerbero', nome: 'Cérbero', modo: 'escuro' },
   { id: 'hidra', nome: 'Hidra', modo: 'escuro' }, { id: 'minotauro', nome: 'Minotauro', modo: 'escuro' },
-  { id: 'tifao', nome: 'Tifão', modo: 'escuro' },
+  { id: 'tifao', nome: 'Tifão', modo: 'escuro' }, { id: 'aquiles', nome: 'Aquiles', modo: 'claro' },
+  { id: 'hercules', nome: 'Hércules', modo: 'escuro' }, { id: 'odisseu', nome: 'Odisseu', modo: 'claro' },
 ] as const;
 /** Modo fixo do tema completo escolhido (ou undefined para as cores de destaque). */
 export function modoFixo(id: string): 'claro' | 'escuro' | undefined {
