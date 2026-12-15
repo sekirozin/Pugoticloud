@@ -101,4 +101,4 @@ O SheetJS não está no registro do npm (a versão de lá, 0.18.5, tem vulnerabi
 
 ## Patches antigos
 
-`fonte/web/patches/` (`envios01.py`, `compartilhar01.sh`, `compartilhar.js`) corrigiam o bundle minificado. O fonte novo já inclui o progresso por lote e a interface de compartilhamento, então os patches **não devem ser aplicados** em um `dist` gerado por `npm run build`. Eles seguem no repositório só como histórico, até a remoção ser aprovada.
+Os patches que corrigiam o bundle minificado antigo (`envios01.py`, `compartilhar01.sh`, `compartilhar.js`) foram removidos em 14/12/2026, com aprovação do usuário. O fonte novo já inclui o que eles faziam. Se precisar consultá-los, estão no histórico do git (`git show a955188:fonte/web/patches/LEIA-ME.md`).
