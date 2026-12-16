@@ -31,6 +31,19 @@ struct Pendente {
     servidor: Servidor,
     autorizacao: Autorizacao,
 }
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EstadoSobDemanda {
+    disponivel: bool,
+    ativo: bool,
+    modo: Option<String>,
+    erro: Option<String>,
+    #[serde(skip)]
+    sync_root_id: Option<String>,
+    #[serde(skip)]
+    pasta: Option<PathBuf>,
+}
+
 #[derive(Default)]
 struct Estado {
     conexao: Mutex<Option<Conexao>>,
@@ -40,6 +53,7 @@ struct Estado {
     gatilho: Mutex<Option<mpsc::Sender<()>>>,
     bandeja: AtomicBool,
     atualizacao_pendente: Mutex<Option<PathBuf>>,
+    sob_demanda: Mutex<EstadoSobDemanda>,
 }
 
 fn pasta_atualizacoes(app: &AppHandle) -> Result<PathBuf, String> {
@@ -115,6 +129,8 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
         }
     };
     let mut motor: Option<(String, Motor)> = None;
+    let mut _cf_conexao: Option<crate::cloud_files::ConexaoCloudFiles> = None;
+    let mut cf_raiz: Option<(PathBuf, String)> = None;
     // Observador da pasta local: acorda o ciclo logo depois de uma alteração. Sem ele, o ciclo de 60 s cobre.
     let mut _observador: Option<notify::RecommendedWatcher> = None;
     loop {
@@ -127,11 +143,17 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
             Some((c, sel))
         }) {
             let chave = format!(
-                "{}|{}|{}|{}|{}",
-                c.config.servidor, c.config.dispositivo_id, sel.pasta_local, sel.pastas.join(","), c.token.len()
+                "{}|{}|{}|{}|{}|{}",
+                c.config.servidor, c.config.dispositivo_id, sel.pasta_local, sel.pastas.join(","), c.token.len(), sel.sob_demanda
             );
             if motor.as_ref().map(|(k, _)| k != &chave).unwrap_or(true) {
                 motor = None;
+                _cf_conexao = None;
+                if let Some((p_ant, id_ant)) = cf_raiz.take() {
+                    if !sel.sob_demanda || p_ant != std::path::Path::new(&sel.pasta_local) {
+                        let _ = crate::cloud_files::desregistrar_sync_root(&p_ant, &id_ant);
+                    }
+                }
                 let aberto = app
                     .path()
                     .app_data_dir()
@@ -158,7 +180,54 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
                     _observador = observar(&app, std::path::Path::new(&sel.pasta_local));
                 }
                 match aberto {
-                    Ok(m) => motor = Some((chave, m)),
+                    Ok(mut m) => {
+                        let mut sd = EstadoSobDemanda {
+                            disponivel: crate::cloud_files::disponivel(),
+                            ..Default::default()
+                        };
+                        if sel.sob_demanda && crate::cloud_files::disponivel() {
+                            let exe = std::env::current_exe().ok();
+                            let tx_cf = estado.gatilho.lock().ok().and_then(|g| g.clone());
+                            let pasta_p = std::path::Path::new(&sel.pasta_local);
+                            match crate::cloud_files::registrar_sync_root(
+                                pasta_p,
+                                &c.config.perfil.id,
+                                exe.as_deref(),
+                            ) {
+                                Ok((sync_root_id, modo)) => {
+                                    match crate::cloud_files::ConexaoCloudFiles::conectar(
+                                        pasta_p,
+                                        c.servidor.clone(),
+                                        c.token.clone(),
+                                        estado.painel.clone(),
+                                        tx_cf,
+                                    ) {
+                                        Ok(conn) => {
+                                            m.definir_sob_demanda(true);
+                                            _cf_conexao = Some(conn);
+                                            cf_raiz = Some((pasta_p.to_path_buf(), sync_root_id.clone()));
+                                            sd.ativo = true;
+                                            sd.modo = Some(modo.rotulo().to_string());
+                                            sd.sync_root_id = Some(sync_root_id);
+                                            sd.pasta = Some(pasta_p.to_path_buf());
+                                        }
+                                        Err(e) => {
+                                            crate::sync::registrar_log(&format!("Cloud Files não conectado: {e}"));
+                                            sd.erro = Some(e);
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    crate::sync::registrar_log(&format!("Cloud Files não registrado: {e}"));
+                                    sd.erro = Some(e);
+                                }
+                            }
+                        }
+                        if let Ok(mut est_sd) = estado.sob_demanda.lock() {
+                            *est_sd = sd;
+                        }
+                        motor = Some((chave, m));
+                    }
                     Err(e) => fase(&estado.painel, "erro", Some(e)),
                 }
             }
@@ -171,10 +240,15 @@ fn laco(app: AppHandle, rx: mpsc::Receiver<()>) {
                         fase(&estado.painel, "erro", Some(e));
                     }
                 }
+                while rx.try_recv().is_ok() {}
             }
         } else {
             motor = None;
+            _cf_conexao = None;
             _observador = None;
+            if let Ok(mut est_sd) = estado.sob_demanda.lock() {
+                est_sd.ativo = false;
+            }
             fase(&estado.painel, "parado", None);
         }
         match rx.recv_timeout(Duration::from_secs(60)) {
@@ -441,6 +515,11 @@ fn status_sync(estado: State<'_, Estado>) -> Result<Value, String> {
     v["icone"] = json!(nome_icone(icone));
     v["titulo"] = json!(titulo);
     v["detalhe"] = json!(detalhe);
+    let sd = estado.sob_demanda.lock().map(|x| x.clone()).unwrap_or_default();
+    v["sobDemandaDisponivel"] = json!(crate::cloud_files::disponivel());
+    v["sobDemandaAtivo"] = json!(sd.ativo);
+    v["sobDemandaModo"] = json!(sd.modo);
+    v["sobDemandaErro"] = json!(sd.erro);
     Ok(v)
 }
 
@@ -637,12 +716,18 @@ struct Configuracao {
     dispositivo_id: String,
     selecao: Option<Selecao>,
 }
+fn padrao_sob_demanda() -> bool {
+    cfg!(windows)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Selecao {
     pasta_local: String,
     tudo: bool,
     pastas: Vec<String>,
+    #[serde(default = "padrao_sob_demanda")]
+    sob_demanda: bool,
 }
 
 fn cofre(config: &Configuracao) -> Result<keyring::Entry, String> {
@@ -885,6 +970,7 @@ async fn salvar_selecao(
         pasta_local: path.to_string_lossy().to_string(),
         tudo: selecao.tudo,
         pastas: ids,
+        sob_demanda: selecao.sob_demanda,
     });
     let mut atual = estado.conexao.lock().map_err(|_| "Estado indisponível")?;
     if atual.as_ref().map(|x| &x.config.dispositivo_id) != Some(&c.config.dispositivo_id) {
@@ -896,6 +982,45 @@ async fn salvar_selecao(
     drop(atual);
     iniciar_sync(&app);
     Ok(config)
+}
+
+#[tauri::command]
+fn definir_sob_demanda(
+    ativo: bool,
+    app: AppHandle,
+    estado: State<'_, Estado>,
+) -> Result<Configuracao, String> {
+    if ativo && !crate::cloud_files::disponivel() {
+        return Err("Arquivos sob demanda está disponível apenas no Windows".into());
+    }
+    let mut atual = estado.conexao.lock().map_err(|_| "Estado indisponível")?;
+    let c = atual.as_mut().ok_or("Conecte sua conta primeiro")?;
+    let sel = c.config.selecao.as_mut().ok_or("Sincronização não configurada")?;
+    sel.sob_demanda = ativo;
+    gravar(&app, &c.config)?;
+    let config = c.config.clone();
+    drop(atual);
+    iniciar_sync(&app);
+    Ok(config)
+}
+
+#[tauri::command]
+async fn liberar_espaco_local(estado: State<'_, Estado>) -> Result<Value, String> {
+    let raiz = pasta_local(&estado)?;
+    let ativo = estado
+        .sob_demanda
+        .lock()
+        .map(|s| s.ativo)
+        .unwrap_or(false);
+    if !ativo {
+        return Err("Ative 'Arquivos sob demanda' e aguarde a sincronização conectar primeiro".into());
+    }
+    let (arquivos, bytes) = tokio::task::spawn_blocking(move || {
+        crate::cloud_files::liberar_espaco_pasta(&raiz)
+    })
+    .await
+    .map_err(|_| "Falha ao liberar espaço".to_string())??;
+    Ok(json!({ "arquivos": arquivos, "bytes": bytes }))
 }
 
 #[tauri::command]
@@ -1040,6 +1165,8 @@ pub fn run() {
             abrir_web,
             inicio_automatico,
             definir_inicio_automatico,
+            definir_sob_demanda,
+            liberar_espaco_local,
             verificar_atualizacao,
             baixar_atualizacao,
             aplicar_atualizacao

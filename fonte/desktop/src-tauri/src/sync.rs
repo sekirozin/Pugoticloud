@@ -41,7 +41,8 @@ struct Base { remoto: No, assinatura: String }
 #[derive(Clone, Serialize, Deserialize)]
 struct Pendente { envio: String, assinatura: String, concluir: bool }
 #[derive(Clone)]
-struct Local { pasta: bool, conteudo: Option<Conteudo> }
+struct Local { pasta: bool, conteudo: Option<Conteudo>, placeholder: Option<crate::cloud_files::PlaceholderLocal> }
+fn assinatura_cf(n:&No)->String{format!("cf:{}",n.versao_id.as_deref().unwrap_or(""))}
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all="camelCase")]
 pub struct Status { pub fase: String, pub item: String, pub bytes: u64, pub total: u64, pub ultima: u64, pub atividade: Vec<Evento>, pub erro: Option<String>,
@@ -104,7 +105,7 @@ pub fn caminho_seguro(raiz: &Path, rel: &str) -> R<PathBuf> {
         p.push(n);
         if let Ok(m)=fs::symlink_metadata(&p) {
             if m.file_type().is_symlink() { return Err(format!("Link simbólico ignorado: {rel}")); }
-            #[cfg(windows)] { use std::os::windows::fs::MetadataExt; if m.file_attributes() & 0x400 != 0 { return Err(format!("Junction ignorada: {rel}")); } }
+            #[cfg(windows)] { use std::os::windows::fs::MetadataExt; if crate::cloud_files::eh_reparse_bloqueado(&p, m.file_attributes()) { return Err(format!("Junction ignorada: {rel}")); } }
         }
     }
     Ok(p)
@@ -138,8 +139,9 @@ fn marca(m: &fs::Metadata) -> Option<String> {
     #[cfg(not(unix))] { Some(format!("{}:{mtime}",m.len())) }
 }
 
-pub struct Motor { db: Connection, raiz: PathBuf, avisados: Mutex<BTreeSet<String>>, criando_pastas: tokio::sync::Mutex<()>, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
+pub struct Motor { db: Connection, raiz: PathBuf, avisados: Mutex<BTreeSet<String>>, criando_pastas: tokio::sync::Mutex<()>, pub modo_sob_demanda: bool, pub servidor: Servidor, pub token: String, pub raiz_id: String, pub selecionadas: Vec<String>, pub painel: Painel, pub pausa: Arc<AtomicBool> }
 impl Motor {
+    pub fn definir_sob_demanda(&mut self, ativo: bool) { self.modo_sob_demanda = ativo; }
     pub fn abrir(db_path: &Path, raiz: &Path, servidor: Servidor, token: String, raiz_id: String, selecionadas: Vec<String>, painel: Painel, pausa: Arc<AtomicBool>) -> R<Self> {
         if !raiz.is_dir() || fs::symlink_metadata(raiz).map_err(err)?.file_type().is_symlink() {return Err("Pasta local ausente ou inválida; sincronização suspensa".into());}
         let db=Connection::open(db_path).map_err(err)?;
@@ -150,7 +152,7 @@ impl Motor {
             let id=if marker.is_file(){fs::read_to_string(&marker).map_err(err)?}else{let id=uuid::Uuid::new_v4().to_string();let mut f=File::options().write(true).create_new(true).open(&marker).map_err(err)?;f.write_all(id.as_bytes()).map_err(err)?;f.sync_all().map_err(err)?;id};
             db.execute("INSERT INTO meta VALUES('raiz',?)",[id]).map_err(err)?;
         }}
-        Ok(Self{db,raiz:raiz.to_path_buf(),avisados:Mutex::new(BTreeSet::new()),criando_pastas:tokio::sync::Mutex::new(()),servidor,token,raiz_id,selecionadas,painel,pausa})
+        Ok(Self{db,raiz:raiz.to_path_buf(),avisados:Mutex::new(BTreeSet::new()),criando_pastas:tokio::sync::Mutex::new(()),modo_sob_demanda:false,servidor,token,raiz_id,selecionadas,painel,pausa})
     }
     fn base(&self) -> R<BTreeMap<String,Base>> {
         let mut stmt=self.db.prepare("SELECT path,dados FROM base").map_err(err)?;
@@ -263,8 +265,12 @@ impl Motor {
                 if !nomes.insert(nome.to_lowercase()) {ignorados.insert(r.clone());self.avisar("ignorado",&r,"Outro item tem o mesmo nome com maiúsculas diferentes; não sincronizado".into());continue;}
                 let t=e.file_type().map_err(err)?;
                 if t.is_dir() && gerada(&r,&|x|self.raiz.join(x).exists()) {geradas+=1;continue}
-                if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None});fila.push(r);}
+                if t.is_dir() {itens.insert(r.clone(),Local{pasta:true,conteudo:None,placeholder:None});fila.push(r);}
                 else if t.is_file() {
+                    let ph=if self.modo_sob_demanda{crate::cloud_files::inspecionar_placeholder(&e.path())}else{None};
+                    if ph.as_ref().is_some_and(|p|p.desidratado) {
+                        vistos.insert(r.clone());itens.insert(r,Local{pasta:false,conteudo:None,placeholder:ph});continue;
+                    }
                     let m=e.metadata().ok().and_then(|m|marca(&m));
                     let guardado=match (&m,cache.get(&r)) {(Some(m),Some((mc,c))) if m==mc=>serde_json::from_str::<Conteudo>(c).ok(),_=>None};
                     let c=match guardado {Some(c)=>c,None=>{
@@ -274,7 +280,7 @@ impl Motor {
                             Err(x)=>{if erro_geral(&x){return Err(x)}ignorados.insert(r.clone());evento(&self.painel,"falha",&r,format!("Não foi possível ler; tenta de novo no próximo ciclo ({x})"));continue}
                         }
                     }};
-                    vistos.insert(r.clone());itens.insert(r,Local{pasta:false,conteudo:Some(c)});
+                    vistos.insert(r.clone());itens.insert(r,Local{pasta:false,conteudo:Some(c),placeholder:ph});
                 }
                 else {ignorados.insert(r.clone());self.avisar("ignorado",&r,"Item especial do sistema; não sincronizado".into());}
             }
@@ -329,6 +335,7 @@ impl Motor {
     }
     fn guardar_local(&self,path:&str)->R<()> {
         let src=caminho_seguro(&self.raiz,path)?;
+        if self.modo_sob_demanda { let _=crate::cloud_files::reverter_placeholder(&src); }
         let lixo=self.raiz.join(".pugoticloud-lixeira");
         if fs::symlink_metadata(&lixo).is_ok_and(|m|m.file_type().is_symlink()){return Err("Lixeira local inválida".into())}
         fs::create_dir_all(&lixo).map_err(err)?;
@@ -369,23 +376,73 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
                 if local.is_some_and(|l|!l.pasta)||remoto.as_ref().is_some_and(|n|n.tipo!="pasta"){return Err(format!("Conflito entre arquivo e pasta: {p}"))}return Ok(());
             }
             match (local,remoto) {
-                (Some(l),Some(n))=>{let c=l.conteudo.as_ref().unwrap();
+                (Some(l),Some(n))=>{
+                    let sincronizar_ph=|dst:&Path,no:&No,ph:Option<&crate::cloud_files::PlaceholderLocal>|->R<()>{
+                        if !self.modo_sob_demanda {return Ok(());}
+                        match ph {
+                            None=>crate::cloud_files::converter_para_placeholder(dst,no,false)?,
+                            Some(x) if !x.em_sincronia || x.id_remoto!=no.id || x.versao_id.as_str()!=no.versao_id.as_deref().unwrap_or("") => {
+                                crate::cloud_files::atualizar_placeholder(dst,no,false)?;
+                            }
+                            _=>{}
+                        }
+                        if ph.is_some_and(|x|x.desafixado && !x.fixado) { let _=crate::cloud_files::desidratar_placeholder(dst); }
+                        Ok(())
+                    };
+                    let Some(c)=l.conteudo.as_ref() else {
+                        let dst=caminho_seguro(&self.raiz,p)?;
+                        let ph=l.placeholder.as_ref();
+                        let mesmo=b.is_some_and(|b|b.remoto==n) && ph.is_some_and(|x|x.id_remoto==n.id && Some(x.versao_id.as_str())==n.versao_id.as_deref());
+                        if !mesmo {
+                            crate::cloud_files::atualizar_placeholder(&dst,&n,true)?;
+                            self.gravar(p,&n,assinatura_cf(&n))?;
+                            if ph.is_some_and(|x|x.fixado) {
+                                crate::cloud_files::hidratar_placeholder(&dst)?;
+                                let cl=ler_conteudo(&dst,&self.pausa)?;
+                                self.gravar(p,&n,cl.assinatura())?;
+                            }
+                        } else {
+                            if ph.is_some_and(|x|!x.em_sincronia) { crate::cloud_files::atualizar_placeholder(&dst,&n,false)?; }
+                            if ph.is_some_and(|x|x.fixado) {
+                                crate::cloud_files::hidratar_placeholder(&dst)?;
+                                let cl=ler_conteudo(&dst,&self.pausa)?;
+                                self.gravar(p,&n,cl.assinatura())?;
+                            }
+                        }
+                        return Ok(());
+                    };
                     // Nada mudou dos dois lados desde a última sincronização.
-                    if b.is_some_and(|b|b.remoto==n&&b.assinatura==c.assinatura()) {return Ok(());}
+                    if b.is_some_and(|b|b.remoto==n&&b.assinatura==c.assinatura()) {sincronizar_ph(&caminho_seguro(&self.raiz,p)?,&n,l.placeholder.as_ref())?;return Ok(());}
                     // Igual ao da nuvem (sha256 do inventário): registra sem pedir o manifesto.
-                    if n.sha256.as_deref()==Some(c.sha_servidor().as_str()) {self.gravar(p,&n,c.assinatura())?;return Ok(());}
+                    if n.sha256.as_deref()==Some(c.sha_servidor().as_str()) {self.gravar(p,&n,c.assinatura())?;sincronizar_ph(&caminho_seguro(&self.raiz,p)?,&n,l.placeholder.as_ref())?;return Ok(());}
                     let remote_c=self.manifesto(&n).await?;
-                    if confere_manifesto(&caminho_seguro(&self.raiz,p)?, &remote_c)? {self.gravar(p,&n,c.assinatura())?;}
-                    else if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.baixar(p,&n,Some(c)).await?;}
+                    let dst=caminho_seguro(&self.raiz,p)?;
+                    if confere_manifesto(&dst, &remote_c)? {self.gravar(p,&n,c.assinatura())?;sincronizar_ph(&dst,&n,l.placeholder.as_ref())?;}
+                    else if b.is_some_and(|b|b.assinatura==c.assinatura()) {
+                        if self.modo_sob_demanda && !l.placeholder.as_ref().is_some_and(|x|x.fixado) {
+                            if l.placeholder.is_some() { crate::cloud_files::atualizar_placeholder(&dst,&n,true)?; }
+                            else { crate::cloud_files::converter_para_placeholder(&dst,&n,true)?; }
+                            self.gravar(p,&n,assinatura_cf(&n))?;evento(&self.painel,"baixado",p,"Atualizado (sob demanda)".into());
+                        } else {
+                            self.baixar(p,&n,Some(c)).await?;
+                            if self.modo_sob_demanda { let _=crate::cloud_files::converter_para_placeholder(&caminho_seguro(&self.raiz,p)?,&n,false); }
+                        }
+                    }
                     else {let (novo,conflito)=self.enviar(p,c,b,remotos).await?;
-                        if conflito {evento(&self.painel,"conflito",p,format!("Editado nos dois lados; a outra versão foi guardada como {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;}
-                        else {self.gravar(p,&novo,c.assinatura())?;}
+                        if conflito {evento(&self.painel,"conflito",p,format!("Editado nos dois lados; a outra versão foi guardada como {}",novo.nome));self.gravar(p,&n,c.assinatura())?;self.baixar(p,&n,Some(c)).await?;
+                            if self.modo_sob_demanda { let _=crate::cloud_files::converter_para_placeholder(&caminho_seguro(&self.raiz,p)?,&n,false); }}
+                        else {self.gravar(p,&novo,c.assinatura())?;if self.modo_sob_demanda { let _=crate::cloud_files::converter_para_placeholder(&caminho_seguro(&self.raiz,p)?,&novo,false); }}
                     }
                 },
-                (Some(l),None)=>{let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
-                    else {let (n,conflito)=self.enviar(p,c,None,remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;remotos.borrow_mut().insert(p.clone(),n);}
+                (Some(l),None)=>{
+                    if l.conteudo.is_none() {
+                        if b.is_some() { let _=fs::remove_file(caminho_seguro(&self.raiz,p)?);self.esquecer(p)?;evento(&self.painel,"excluido",p,"Apagado na nuvem".into()); }
+                        return Ok(());
+                    }
+                    let c=l.conteudo.as_ref().unwrap();if b.is_some_and(|b|b.assinatura==c.assinatura()) {self.guardar_local(p)?;self.esquecer(p)?;}
+                    else {let (n,conflito)=self.enviar(p,c,None,remotos).await?;if conflito{return Err(format!("Outro cliente criou {p}; a cópia foi preservada na nuvem"))}self.gravar(p,&n,c.assinatura())?;if self.modo_sob_demanda{let _=crate::cloud_files::converter_para_placeholder(&caminho_seguro(&self.raiz,p)?,&n,false);}remotos.borrow_mut().insert(p.clone(),n);}
                 },
-                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.borrow_mut().remove(p);evento(&self.painel,"excluido",p,"Apagado aqui; movido para a lixeira da nuvem".into());}else{self.baixar(p,&n,None).await?;}},
+                (None,Some(n))=>{let retomando=self.db.query_row("SELECT 1 FROM downloads WHERE path=?",[p],|r|r.get::<_,i32>(0)).optional().map_err(err)?.is_some(); if !retomando && b.is_some_and(|b|b.remoto==n) {self.excluir_remoto(&n).await?;self.esquecer(p)?;remotos.borrow_mut().remove(p);evento(&self.painel,"excluido",p,"Apagado aqui; movido para a lixeira da nuvem".into());}else if self.modo_sob_demanda && !retomando {crate::cloud_files::criar_placeholder(&self.raiz,p,&n)?;self.gravar(p,&n,assinatura_cf(&n))?;evento(&self.painel,"baixado",p,"Disponível sob demanda".into());}else{self.baixar(p,&n,None).await?;if self.modo_sob_demanda{let _=crate::cloud_files::converter_para_placeholder(&caminho_seguro(&self.raiz,p)?,&n,false);}}},
                 (None,None)=>{self.esquecer(p)?;},
             }
         
@@ -427,8 +484,8 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
         let mut dirs:Vec<_>=paths.iter().filter(|p|locais.get(*p).is_some_and(|l|l.pasta)||remotos.get(*p).is_some_and(|n|n.tipo=="pasta")||base.get(*p).is_some_and(|b|b.remoto.tipo=="pasta")).cloned().collect();dirs.sort_by_key(|p|std::cmp::Reverse(p.split('/').count()));
         for p in dirs {continuar(&self.pausa)?;let dst=caminho_seguro(&self.raiz,&p)?;let n=remotos.get(&p);let b=base.get(&p);
             match (dst.is_dir(),n) {
-                (true,Some(n))=>if b.is_none_or(|b|b.remoto!=*n) {self.gravar(&p,n,String::new())?},
-                (false,Some(n))=>{if b.is_some() {self.excluir_remoto(n).await?;self.esquecer(&p)?;}else{fs::create_dir_all(&dst).map_err(err)?;self.gravar(&p,n,String::new())?;}},
+                (true,Some(n))=>{if self.modo_sob_demanda{let _=crate::cloud_files::converter_pasta_para_placeholder(&dst,n);}if b.is_none_or(|b|b.remoto!=*n) {self.gravar(&p,n,String::new())?}},
+                (false,Some(n))=>{if b.is_some() {self.excluir_remoto(n).await?;self.esquecer(&p)?;}else{fs::create_dir_all(&dst).map_err(err)?;if self.modo_sob_demanda{let _=crate::cloud_files::converter_pasta_para_placeholder(&dst,n);}self.gravar(&p,n,String::new())?;}},
                 (true,None)=>{if b.is_some() && fs::read_dir(&dst).map_err(err)?.next().is_none(){self.guardar_local(&p)?;self.esquecer(&p)?;}},
                 (false,None)=>self.esquecer(&p)?,
             }
@@ -487,5 +544,79 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
         let (c,ign)=m.caminhos(&nos);
         assert!(c.contains_key("Pasta/a.txt"));assert!(!c.values().any(|n|n.id=="filho"||n.id=="orfao"||n.id=="m1"||n.id=="m2"));
         assert!(ign.contains("CON"));assert!(ign.contains("Nota.md")&&ign.contains("nota.MD"));
+    }
+    #[cfg(windows)]
+    #[tokio::test(flavor="multi_thread",worker_threads=2)]
+    async fn modo_sob_demanda_cria_atualiza_e_remove_placeholder_sem_hidratar(){
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        struct RmSyncRoot(PathBuf,String);
+        impl Drop for RmSyncRoot{fn drop(&mut self){let _=crate::cloud_files::desregistrar_sync_root(&self.0,&self.1);}}
+        let dir=tempfile::Builder::new().prefix("pugoti-sync-cf-").tempdir_in(std::env::temp_dir()).unwrap();
+        let raiz=dir.path().join("arquivos");fs::create_dir_all(&raiz).unwrap();
+        let conta=uuid::Uuid::new_v4().to_string();
+        let raiz_id="00000000-0000-4000-8000-000000000001".to_string();
+        let arq_id="11111111-1111-4111-8111-111111111111".to_string();
+        let v1="22222222-2222-4222-8222-222222222221".to_string();
+        let v2="22222222-2222-4222-8222-222222222222".to_string();
+        let inv=Arc::new(Mutex::new(vec![
+            No{id:raiz_id.clone(),pai_id:None,nome:".".into(),tipo:"pasta".into(),tamanho:0,versao_id:None,sha256:None,excluido_em:None},
+            No{id:arq_id.clone(),pai_id:Some(raiz_id.clone()),nome:"remoto.bin".into(),tipo:"arquivo".into(),tamanho:8192,versao_id:Some(v1.clone()),sha256:Some("aa".repeat(32)),excluido_em:None},
+        ]));
+        let seq=Arc::new(Mutex::new(1u64));
+        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr=listener.local_addr().unwrap();
+        let inv_srv=inv.clone();let seq_srv=seq.clone();
+        let srv_task=tokio::spawn(async move {
+            loop {
+                let Ok((mut sock,_))=listener.accept().await else {break};
+                let inv_srv=inv_srv.clone();let seq_srv=seq_srv.clone();
+                tokio::spawn(async move {
+                    let mut buf=[0u8;4096];
+                    let Ok(n)=sock.read(&mut buf).await else {return};
+                    if n==0{return}
+                    let req=String::from_utf8_lossy(&buf[..n]);
+                    let first=req.lines().next().unwrap_or("");
+                    let body=if first.contains("/api/desktop/config"){
+                        json!({"produto":"pugoticloud","protocolo":1,"sincronizacao":1,"loginPugotilab":true}).to_string()
+                    }else if first.contains("/api/desktop/inventario"){
+                        let itens=inv_srv.lock().unwrap().clone();
+                        let s=*seq_srv.lock().unwrap();
+                        json!({"seq":s,"itens":itens,"proximo":null}).to_string()
+                    }else if first.contains("/api/mudancas"){
+                        let s=*seq_srv.lock().unwrap();
+                        json!({"seq":s,"mudancas":[]}).to_string()
+                    }else{return};
+                    let resp=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
+                    let _=sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let mut m=Motor::abrir(&dir.path().join("s.db"),&raiz,Servidor::novo(&format!("http://{addr}")).unwrap(),"tok".into(),raiz_id.clone(),vec![raiz_id.clone()],Arc::new(Mutex::new(Status::default())),Arc::new(AtomicBool::new(false))).unwrap();
+        let (sid,_)=crate::cloud_files::registrar_sync_root(&raiz,&conta,None).unwrap();
+        let _guard=RmSyncRoot(raiz.clone(),sid);
+        let _cf=crate::cloud_files::ConexaoCloudFiles::conectar(&raiz,m.servidor.clone(),m.token.clone(),m.painel.clone(),None).unwrap();
+        m.definir_sob_demanda(true);
+        // 1. Primeiro ciclo cria placeholder desidratado sem baixar conteúdo (servidor mock nem tem /conteudo)
+        m.ciclo().await.unwrap();
+        let ph=crate::cloud_files::inspecionar_placeholder(&raiz.join("remoto.bin")).expect("deve criar placeholder");
+        assert!(ph.desidratado);assert_eq!(ph.versao_id,v1);
+        assert_eq!(crate::cloud_files::tamanho_em_disco(&raiz.join("remoto.bin")),Some(0));
+        // 2. Segundo ciclo varre o placeholder sem hidratar
+        m.ciclo().await.unwrap();
+        assert!(crate::cloud_files::inspecionar_placeholder(&raiz.join("remoto.bin")).unwrap().desidratado);
+        // 3. Atualização remota atualiza identidade sem hidratar
+        { let mut l=inv.lock().unwrap(); l[1].versao_id=Some(v2.clone()); l[1].tamanho=16384; }
+        m.db.execute("DELETE FROM meta WHERE chave='inventario_em'",[]).unwrap();
+        m.ciclo().await.unwrap();
+        let ph2=crate::cloud_files::inspecionar_placeholder(&raiz.join("remoto.bin")).unwrap();
+        assert!(ph2.desidratado);assert_eq!(ph2.versao_id,v2);
+        // 4. Exclusão remota remove placeholder sem jogar em .pugoticloud-lixeira
+        { inv.lock().unwrap().truncate(1); }
+        m.db.execute("DELETE FROM meta WHERE chave='inventario_em'",[]).unwrap();
+        m.ciclo().await.unwrap();
+        assert!(!raiz.join("remoto.bin").exists());
+        assert!(!raiz.join(".pugoticloud-lixeira").exists());
+        srv_task.abort();
     }
 }

@@ -39,6 +39,7 @@
   let baixandoUpd = $state(false);
   let aplicandoUpd = $state(false);
   let agendadaAoFechar = $state(false);
+  let liberandoEspaco = $state(false);
   let agora = $state(Date.now());
   let timer: ReturnType<typeof setTimeout> | undefined;
   let geracao = 0;
@@ -105,7 +106,8 @@
   }
   async function salvar() {
     await executar(async () => {
-      config = await invoke<Config>('salvar_selecao', { selecao: { pastaLocal, tudo, pastas: selecionadas } });
+      const sobDemanda = config?.selecao?.sobDemanda;
+      config = await invoke<Config>('salvar_selecao', { selecao: { pastaLocal, tudo, pastas: selecionadas, ...(sobDemanda !== undefined ? { sobDemanda } : {}) } });
       tela = editando ? 'config' : 'painel'; editando = false;
     });
   }
@@ -144,6 +146,33 @@
   async function alternarAutostart() {
     if (!nativo || autostart === null) return;
     await executar(async () => { autostart = await invoke<boolean>('definir_inicio_automatico', { ativo: !autostart }); });
+  }
+  function formatarBytes(b: number) {
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 ** 2) return `${(b / 1024).toFixed(1)} KB`;
+    if (b < 1024 ** 3) return `${(b / 1024 ** 2).toFixed(1)} MB`;
+    return `${(b / 1024 ** 3).toFixed(2)} GB`;
+  }
+  async function alternarSobDemanda() {
+    if (!nativo || !config?.selecao) return;
+    await executar(async () => {
+      config = await invoke<Config>('definir_sob_demanda', { ativo: !(config!.selecao!.sobDemanda ?? true) });
+      await atualizarSync();
+    });
+  }
+  async function liberarEspaco() {
+    if (!nativo || liberandoEspaco) return;
+    liberandoEspaco = true; erro = ''; aviso = '';
+    try {
+      const r = await invoke<{ arquivos: number; bytes: number }>('liberar_espaco_local');
+      aviso = r.arquivos > 0
+        ? `${r.arquivos} arquivo(s) liberado(s) (${formatarBytes(r.bytes)} economizados neste computador).`
+        : 'Nenhum arquivo local elegível para liberar agora.';
+    } catch (e) {
+      erro = mensagem(e);
+    } finally {
+      liberandoEspaco = false;
+    }
   }
 
   // ---------- atualizações (não-intrusivas, via Pugotistore) ----------
@@ -463,6 +492,21 @@
       <div class="grupo">
         <div class="item-config"><div><span>Pasta neste computador</span><small title={pastaLocal}>{pastaLocal}</small></div><button class="botao pequeno" onclick={() => abrirPasta()}>Abrir</button></div>
         <div class="item-config"><div><span>Pastas da nuvem</span><small>{tudo ? 'Tudo' : `${selecionadas.length} pasta(s) escolhida(s)`}</small></div><button class="botao pequeno" onclick={() => configurar(config!, true)}>Alterar…</button></div>
+        {#if sync?.sobDemandaDisponivel}
+          <label class="item-config alternar">
+            <div>
+              <span>Arquivos sob demanda</span>
+              <small>{sync.sobDemandaErro ? `Indisponível agora: ${sync.sobDemandaErro}` : sync.sobDemandaAtivo ? 'Baixa arquivos só quando você abrir' : 'Mantém apenas na nuvem até abrir no Explorador'}</small>
+            </div>
+            <input type="checkbox" role="switch" checked={config.selecao?.sobDemanda ?? true} disabled={ocupado || !config.selecao} onchange={alternarSobDemanda} />
+          </label>
+          {#if sync.sobDemandaAtivo}
+            <div class="item-config">
+              <div><span>Espaço neste computador</span><small>Transforma arquivos já salvos na nuvem em "somente online"</small></div>
+              <button class="botao pequeno" onclick={liberarEspaco} disabled={ocupado || liberandoEspaco}>{liberandoEspaco ? 'Liberando…' : 'Liberar espaço'}</button>
+            </div>
+          {/if}
+        {/if}
         <div class="item-config"><div><span>Não sincronizadas</span><small>Pastas geradas por ferramentas de programação: node_modules, .venv, __pycache__, build do Gradle e target do Rust/Maven.</small></div></div>
       </div>
 

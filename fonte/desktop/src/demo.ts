@@ -23,7 +23,7 @@ export function demoSync(): Sync {
     ev('ignorado', 'Projetos/app/aux', 'Nome não permitido neste computador; fica só na nuvem', 300),
     ev('falha', 'Vídeos/aniversário.mkv', 'Não foi possível ler; tenta de novo no próximo ciclo (arquivo em uso)', 120),
   ];
-  const base = { fase: 'enviando', item: 'Fotos/Viagem/praia-002.jpg', bytes: 0, total: 0, ultima: agora() - 600, atividade, erro: null, pausado: false, configurado: true, feitos: 6796, itens: 7671 };
+  const base = { fase: 'enviando', item: 'Fotos/Viagem/praia-002.jpg', bytes: 0, total: 0, ultima: agora() - 600, atividade, erro: null, pausado: false, configurado: true, feitos: 6796, itens: 7671, sobDemandaDisponivel: false, sobDemandaAtivo: false, sobDemandaModo: null, sobDemandaErro: null };
   if (modo === 'em-dia') return { ...base, fase: 'sincronizado', icone: 'em-dia', titulo: 'Arquivos em dia', detalhe: 'Última sincronização: há 10 minutos' };
   if (modo === 'pausado') return { ...base, pausado: true, icone: 'pausado', titulo: 'Sincronização pausada', detalhe: 'Última sincronização: há 10 minutos' };
   if (modo === 'offline') return { ...base, fase: 'erro', icone: 'offline', titulo: 'Sem conexão com o servidor', detalhe: 'Tentando de novo em instantes.' };
