@@ -79,6 +79,28 @@ pub fn nome_valido(nome: &str) -> bool {
 }
 fn interno(n: &str) -> bool { n.starts_with(".pugoticloud-") }
 
+#[cfg(windows)]
+fn ocultar_no_windows(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{
+        GetFileAttributesW, SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN,
+        FILE_FLAGS_AND_ATTRIBUTES, INVALID_FILE_ATTRIBUTES,
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe {
+        let attrs = GetFileAttributesW(PCWSTR(wide.as_ptr()));
+        if attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_HIDDEN.0) == 0 {
+            let _ = SetFileAttributesW(
+                PCWSTR(wide.as_ptr()),
+                FILE_FLAGS_AND_ATTRIBUTES(attrs | FILE_ATTRIBUTE_HIDDEN.0),
+            );
+        }
+    }
+}
+#[cfg(not(windows))]
+fn ocultar_no_windows(_path: &Path) {}
+
 /// Pastas geradas por ferramentas de programação: recriadas a cada instalação/compilação, não vão para a
 /// nuvem. As cópias que já estão lá ficam intocadas (nem baixadas, nem excluídas).
 const GERADAS: &[&str] = &["node_modules", ".gradle", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache"];
@@ -152,6 +174,11 @@ impl Motor {
             let id=if marker.is_file(){fs::read_to_string(&marker).map_err(err)?}else{let id=uuid::Uuid::new_v4().to_string();let mut f=File::options().write(true).create_new(true).open(&marker).map_err(err)?;f.write_all(id.as_bytes()).map_err(err)?;f.sync_all().map_err(err)?;id};
             db.execute("INSERT INTO meta VALUES('raiz',?)",[id]).map_err(err)?;
         }}
+        ocultar_no_windows(&marker);
+        let lixo = raiz.join(".pugoticloud-lixeira");
+        if lixo.exists() {
+            ocultar_no_windows(&lixo);
+        }
         Ok(Self{db,raiz:raiz.to_path_buf(),avisados:Mutex::new(BTreeSet::new()),criando_pastas:tokio::sync::Mutex::new(()),modo_sob_demanda:false,servidor,token,raiz_id,selecionadas,painel,pausa})
     }
     fn base(&self) -> R<BTreeMap<String,Base>> {
@@ -339,6 +366,7 @@ impl Motor {
         let lixo=self.raiz.join(".pugoticloud-lixeira");
         if fs::symlink_metadata(&lixo).is_ok_and(|m|m.file_type().is_symlink()){return Err("Lixeira local inválida".into())}
         fs::create_dir_all(&lixo).map_err(err)?;
+        ocultar_no_windows(&lixo);
         let dest=lixo.join(format!("{}-{}-{}",agora(),uuid::Uuid::new_v4(),src.file_name().unwrap().to_string_lossy()));
         fs::rename(src,&dest).map_err(err)?;evento(&self.painel,"preservado",path,"Apagado na nuvem; a cópia deste computador foi guardada em .pugoticloud-lixeira".into());Ok(())
     }
@@ -349,7 +377,9 @@ impl Motor {
         let versao=n.versao_id.as_ref().ok_or("Versão ausente")?;
         let temp=dst.parent().unwrap().join(format!(".pugoticloud-download-{}-{versao}",n.id));
         if fs::symlink_metadata(&temp).is_ok_and(|m|m.file_type().is_symlink()){return Err("Arquivo temporário inválido".into())}
-        let mut f=File::options().read(true).write(true).create(true).truncate(false).open(&temp).map_err(err)?;let mut offset=0u64;
+        let mut f=File::options().read(true).write(true).create(true).truncate(false).open(&temp).map_err(err)?;
+        ocultar_no_windows(&temp);
+        let mut offset=0u64;
         for b in &c.blocos {continuar(&self.pausa)?;
             let mut antigo=vec![0;b.tamanho];f.seek(SeekFrom::Start(offset)).map_err(err)?;
             if f.read_exact(&mut antigo).is_ok()&&hash(&antigo)==b.sha256 {offset+=b.tamanho as u64;continue}
@@ -618,5 +648,62 @@ let local=locais.get(p);let remoto=remotos.borrow().get(p).cloned();let b=base.g
         assert!(!raiz.join("remoto.bin").exists());
         assert!(!raiz.join(".pugoticloud-lixeira").exists());
         srv_task.abort();
+    }
+    #[cfg(windows)]
+    #[test]
+    fn itens_internos_ficam_ocultos_no_windows() {
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::fs::MetadataExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{
+            GetFileAttributesW, SetFileAttributesW, FILE_FLAGS_AND_ATTRIBUTES,
+        };
+        const HIDDEN: u32 = 0x2;
+
+        let dir = tempfile::tempdir().unwrap();
+        let m = motor_teste(dir.path());
+        let raiz = dir.path().join("arquivos");
+        let marker = raiz.join(".pugoticloud-raiz");
+        assert_ne!(fs::metadata(&marker).unwrap().file_attributes() & HIDDEN, 0);
+
+        fs::write(raiz.join("x.txt"), "oi").unwrap();
+        m.guardar_local("x.txt").unwrap();
+        let lixo = raiz.join(".pugoticloud-lixeira");
+        assert_ne!(fs::metadata(&lixo).unwrap().file_attributes() & HIDDEN, 0);
+        drop(m);
+
+        for p in [&marker, &lixo] {
+            let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+            unsafe {
+                let attrs = GetFileAttributesW(PCWSTR(wide.as_ptr()));
+                SetFileAttributesW(
+                    PCWSTR(wide.as_ptr()),
+                    FILE_FLAGS_AND_ATTRIBUTES(attrs & !HIDDEN),
+                )
+                .unwrap();
+            }
+            assert_eq!(fs::metadata(p).unwrap().file_attributes() & HIDDEN, 0);
+        }
+
+        let _m2 = Motor::abrir(
+            &dir.path().join("s.db"),
+            &raiz,
+            Servidor::novo("http://localhost:3170").unwrap(),
+            "fake".into(),
+            "raiz".into(),
+            vec!["raiz".into()],
+            Arc::new(Mutex::new(Status::default())),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        assert_ne!(fs::metadata(&marker).unwrap().file_attributes() & HIDDEN, 0);
+        assert_ne!(fs::metadata(&lixo).unwrap().file_attributes() & HIDDEN, 0);
+
+        let dl = raiz.join(".pugoticloud-download-test");
+        File::options().read(true).write(true).create(true).truncate(false).open(&dl).unwrap();
+        ocultar_no_windows(&dl);
+        assert_ne!(fs::metadata(&dl).unwrap().file_attributes() & HIDDEN, 0);
+        let mut f = File::options().read(true).write(true).create(true).truncate(false).open(&dl).unwrap();
+        f.write_all(b"abc").unwrap();
     }
 }
