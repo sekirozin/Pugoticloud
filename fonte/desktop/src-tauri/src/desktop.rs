@@ -1124,6 +1124,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            crate::win_helpers::hide_helper_windows(&app.config().identifier);
             #[cfg(target_os = "linux")]
             let tem_bandeja = bandeja_sni::iniciar(app.handle()) || bandeja_tauri(app).is_ok();
             #[cfg(not(target_os = "linux"))]

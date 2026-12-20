@@ -1,6 +1,8 @@
 pub mod atualizacao;
 #[cfg(feature = "desktop")]
 mod desktop;
+#[cfg(feature = "desktop")]
+mod win_helpers;
 pub mod servidor;
 #[cfg(feature = "desktop")]
 pub use desktop::run;
