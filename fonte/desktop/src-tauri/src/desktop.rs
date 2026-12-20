@@ -618,7 +618,7 @@ fn lancador_linux() -> Option<std::path::PathBuf> {
 
 /// Aberto como AppImage, o app se instala no sistema (como os AppImages integrados): ícone no tema, atalho no
 /// menu com o nome que o KDE/GNOME associam à janela (app_id pugoticloud-desktop) e o link pugoticloud://.
-/// Refeito só quando o arquivo muda de lugar ou o atalho some.
+/// Refeito quando o atalho ou qualquer um dos ícones incorporados muda.
 #[cfg(target_os = "linux")]
 fn integrar_appimage() {
     let (Some(appimage), Some(home)) = (std::env::var_os("APPIMAGE").map(std::path::PathBuf::from), std::env::var_os("HOME").map(std::path::PathBuf::from)) else { return };
@@ -628,20 +628,18 @@ fn integrar_appimage() {
     let atalho = dados.join("applications/pugoticloud-desktop.desktop");
     let exec = appimage.display().to_string().replace('"', "\\\"");
     let conteudo = format!("[Desktop Entry]\nType=Application\nName=Pugoticloud\nComment=Sincroniza uma pasta com o Pugoticloud\nExec=\"{exec}\" %u\nIcon=pugoticloud-nuvem\nTerminal=false\nCategories=Network;FileTransfer;\nMimeType=x-scheme-handler/pugoticloud;\nStartupWMClass=pugoticloud-desktop\nX-Pugoticloud-AppImage=true\n");
-    if std::fs::read_to_string(&atalho).ok().as_deref() == Some(conteudo.as_str()) && icones.join("scalable/apps/pugoticloud-nuvem.svg").exists() { return }
-    let gravar = |p: std::path::PathBuf, b: &[u8]| { if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(p, b); };
-    gravar(icones.join("scalable/apps/pugoticloud-nuvem.svg"), include_bytes!("../icons/icon.svg"));
-    gravar(icones.join("32x32/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/32x32.png"));
-    gravar(icones.join("128x128/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/128x128.png"));
-    gravar(icones.join("256x256/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/128x128@2x.png"));
-    gravar(icones.join("512x512/apps/pugoticloud-nuvem.png"), include_bytes!("../icons/icon.png"));
-    gravar(atalho.clone(), conteudo.as_bytes());
+    if !crate::integracao_appimage::atualizar_arquivos(&atalho, &icones, conteudo.as_bytes()) { return }
     // Ferramentas do sistema, se existirem; falha não impede o app de abrir.
     let rodar = |cmd: &str, args: &[&str]| { let _ = std::process::Command::new(cmd).args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status(); };
     rodar("update-desktop-database", &[&dados.join("applications").to_string_lossy()]);
     rodar("xdg-mime", &["default", "pugoticloud-desktop.desktop", "x-scheme-handler/pugoticloud"]);
     rodar("gtk-update-icon-cache", &["-f", "-t", &icones.to_string_lossy()]);
     rodar("kbuildsycoca6", &[]);
+    // O KWin mantém ícones em memória mesmo após reconstruir o cache de serviços.
+    // Equivalente a KIconLoader::emitChange para os grupos Desktop e Small.
+    for grupo in ["int32:0", "int32:3"] {
+        rodar("dbus-send", &["--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged", grupo]);
+    }
 }
 
 /// Início automático com o sistema. Linux: ~/.config/autostart; Windows: HKCU\\...\\Run (sem administrador).
