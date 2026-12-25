@@ -101,7 +101,7 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
     };
   });
   await page.goto("/");
-  await page.getByText("Alterar servidor").click();
+  await page.getByText("Outro servidor").click();
   await page
     .getByLabel("Endereço do servidor")
     .fill("https://invalido.example");
