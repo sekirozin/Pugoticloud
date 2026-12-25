@@ -94,6 +94,24 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
             return config;
           case "cancelar_login":
             return;
+          case "status_sync":
+            return {
+              fase: "ocioso",
+              icone: "",
+              titulo: "Tudo sincronizado",
+              detalhe: "",
+              pausado: false,
+              itens: 0,
+              feitos: 0,
+              atividade: [],
+              sobDemandaDisponivel: false,
+              sobDemandaAtivo: false,
+              sobDemandaErro: null,
+            };
+          case "inicio_automatico":
+            return null;
+          case "verificar_atualizacao":
+            return { disponivel: false, pronto: false, versaoAtual: "0.5.0" };
           default:
             throw new Error("Comando inesperado: " + cmd);
         }
@@ -105,27 +123,32 @@ test("assistente rápido conecta, escolhe pastas e mostra conclusão via IPC sim
   await page
     .getByLabel("Endereço do servidor")
     .fill("https://invalido.example");
-  await page.getByRole("button", { name: "Entrar com Pugotilab" }).click();
+  await page.getByRole("button", { name: "Entrar com a conta Pugotilab" }).click();
   await expect(page.getByRole("alert")).toContainText("Servidor incompatível");
   await page.getByLabel("Endereço do servidor").fill("https://cloud.example");
-  await page.getByRole("button", { name: "Entrar com Pugotilab" }).click();
+  await page.getByRole("button", { name: "Entrar com a conta Pugotilab" }).click();
   await expect(
-    page.getByRole("heading", { name: "Escolha o que fica neste computador" }),
+    page.getByRole("heading", { name: "Escolha o que sincronizar" }),
   ).toBeVisible();
   await expect(page.getByText("/home/teste/Pugoticloud")).toBeVisible();
-  await page.getByRole("button", { name: "Pasta local" }).click();
-  await page.getByLabel("Somente as pastas que eu escolher").check();
+  await page.getByRole("button", { name: "Alterar…" }).click();
+  await page.getByRole("radio", { name: /Só algumas pastas/ }).check();
   await page.getByRole("checkbox", { name: "Documentos" }).check();
-  await page.getByRole("button", { name: "Concluir configuração" }).click();
-  await expect(page.getByRole("heading", { name: "Seu Pugoticloud" })).toBeVisible();
-  await expect(page.getByText("Administrador do Pugoticloud")).toBeVisible();
-  await expect(page.locator(".side-account .avatar img")).toHaveAttribute("src", /data:image\/svg\+xml/);
+  await page.getByRole("button", { name: "Começar a sincronizar" }).click();
+  await expect(page.locator(".topo .conta strong")).toHaveText("Conta de teste");
+  await expect(page.locator(".topo .conta .avatar img")).toHaveAttribute("src", /data:image\/svg\+xml/);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Seu Pugoticloud" })).toBeVisible();
+  await expect(page.locator(".topo .conta strong")).toHaveText("Conta de teste");
   await page.screenshot({ path: "test-results/dashboard.png", fullPage: true });
-  await page.locator(".app-nav").getByRole("button").filter({ hasText: "Pastas" }).click();
-  await expect(page.getByRole("heading", { name: "Pastas" })).toBeVisible();
-  await page.getByRole("button", { name: "Editar seleção" }).click();
+  await page.getByRole("button", { name: "Mais opções" }).click();
+  await page.getByRole("menuitem", { name: "Configurações" }).click();
+  await expect(page.getByRole("heading", { name: "Configurações" })).toBeVisible();
+  await expect(page.locator(".item-config.conta .selo")).toHaveText("admin");
+  await expect(
+    page.getByText("/tmp/Pugoticloud", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Alterar…" }).click();
+  await expect(page.getByRole("heading", { name: "Pastas sincronizadas" })).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: "Documentos" }),
   ).toBeChecked();
